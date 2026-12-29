@@ -12,9 +12,12 @@ permissions:
 jobs:
   # -------------------------------------------------------------------
   # Linux: build the EFI binary, wrap it with the ESP-deploy installer
-  # into a self-extracting .run. No kernel-module build here: a module
-  # compiled against the runner's kernel would not load on user hosts;
-  # users who want the patched module run install.sh from the repo.
+  # into a self-extracting .run. The payload also carries the full Linux
+  # stack under linux/ (root install.sh, patches, Gen3 trainer); the
+  # payload installer chains into it on the target host. Still no
+  # kernel-module build here: a module compiled against the runner's
+  # kernel would not load on user hosts — modules are built on the
+  # target by linux/install.sh.
   # -------------------------------------------------------------------
   linux:
     runs-on: ubuntu-24.04
@@ -34,12 +37,16 @@ jobs:
         run: |
           set -eux
           STAGE="$PWD/.stage-linux"
-          rm -rf "$STAGE" && mkdir -p "$STAGE"
+          rm -rf "$STAGE" && mkdir -p "$STAGE/linux"
           cp efi-unlock/50HXUNLK.EFI "$STAGE/"
           cp efi-unlock/50HXUNLK.EFI.sha256 "$STAGE/"
           cp efi-unlock/install-linux.sh "$STAGE/install.sh"
           cp efi-unlock/sign-efi.sh "$STAGE/"
           cp efi-unlock/README.md "$STAGE/README.md"
+          # Full Linux stack beside the EFI installer: the payload
+          # install.sh chains into it (patched modules + Gen3 trainer).
+          cp install.sh build.sh install-initramfs.sh "$STAGE/linux/"
+          cp -r patches cmp50hx linux-gen3 idle-governor tuning verify "$STAGE/linux/"
           tar -C "$STAGE" -czf cmp50hx-unlock-linux.tar.gz .
           sha256sum cmp50hx-unlock-linux.tar.gz > cmp50hx-unlock-linux.tar.gz.sha256
 
@@ -65,6 +72,12 @@ jobs:
           tar -tzf "$D/payload.tar.gz" | grep -x './install.sh'
           tar -tzf "$D/payload.tar.gz" | grep -x './sign-efi.sh'
           tar -tzf "$D/payload.tar.gz" | grep -x './50HXUNLK.EFI'
+          tar -tzf "$D/payload.tar.gz" | grep -x './linux/install.sh'
+          tar -tzf "$D/payload.tar.gz" | grep -x './linux/build.sh'
+          tar -tzf "$D/payload.tar.gz" | grep -x './linux/linux-gen3/cmp50hx-gen3-train'
+          tar -tzf "$D/payload.tar.gz" | grep -x './linux/patches/cmp50hx/10-cmp50-early-gen3-retrain.patch'
+          mkdir -p "$D/x" && tar -xzf "$D/payload.tar.gz" -C "$D/x"
+          bash -n "$D/x/linux/install.sh" "$D/x/linux/linux-gen3/cmp50hx-gen3-train" "$D/x/install.sh"
           rm -rf "$D"
 
       - name: Upload Linux artifacts
@@ -261,17 +274,23 @@ jobs:
             over the locked stock driver, zero Xid; A/B matrix:
             efi-unlock/runs/20260910-ab-stock-vs-efi.md).
 
-            **New in v1.2.0 — PCIe Gen3 unlock (TU102):** the EFI opens the
-            PCIe privilege gates and clears the three Gen3-disable fuse
-            shadows pre-OS (volatile, no OTP writes); the installer applies
-            the Gen3 policy (incl. the PRIV_MISC_1 bit31 gate) and trains
-            8 GT/s via RM SET_PCIE_SPEED in forced P8, falling back to Gen2
-            where 8 GT/s does not train. Verified on hardware: Gen3 x16,
-            pinned copies ~11 GB/s (Gen1 baseline ~3.3 GB/s). Windows:
-            `50HXInstaller.exe -gen3` (or register the logon task with
-            `-task` for automatic training at every logon; `-gen2only`
-            restores Gen2-only). Linux: patched module defaults to Gen3
-            with Gen2 fallback (`cmp50_pcie_gen3=0` for Gen2-only).
+            **New in v1.3.0 — PCIe Gen3 on Linux: done and hardware-verified.**
+            The Linux `.run` now installs the full stack in one go (EFI
+            deploy, then the payload's Linux installer: patched modules,
+            modprobe options, and the staged `cmp50hx-gen3.service`
+            trainer). The EFI opens the PCIe privilege gates and clears
+            the three Gen3-disable fuse shadows pre-OS (volatile, no OTP
+            writes); the patched driver preserves the adopted Gen3
+            capability through GSP boot (patch 10, incl. the PRIV_MISC_1
+            bit31 gate); at boot the trainer waits for forced P8, primes
+            the Gen3 target via RM `SET_PCIE_SPEED(2)` then `(3)`, and
+            finishes with the policy/root-port retrain — falling back to
+            Gen2 where 8 GT/s does not train. Verified live on Linux:
+            8.0 GT/s x16 on GPU and upstream port after clean boots
+            (three-card host, kernel 6.8.0-136; single-card host, kernel
+            7.0.0-44), no NVRM Xid on the GPU links. Windows: unchanged
+            from v1.2.0 (`50HXInstaller.exe -gen3`, GEN3 ACHIEVED, pinned
+            copies ~11 GB/s).
 
             Requires UEFI boot
             with Above 4G Decoding on. Secure Boot can stay on: sign the EFI
