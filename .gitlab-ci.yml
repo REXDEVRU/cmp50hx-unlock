@@ -55,11 +55,13 @@ package:linux:
     - |
       set -eux
       STAGE="$PWD/.stage-linux"
-      rm -rf "$STAGE" && mkdir -p "$STAGE"
+      rm -rf "$STAGE" && mkdir -p "$STAGE/linux"
       cp efi-unlock/50HXUNLK.EFI "$STAGE/"
       cp efi-unlock/50HXUNLK.EFI.sha256 "$STAGE/"
       cp efi-unlock/install-linux.sh "$STAGE/install.sh"
       cp efi-unlock/README.md "$STAGE/README.md"
+      cp install.sh build.sh install-initramfs.sh "$STAGE/linux/"
+      cp -r patches cmp50hx linux-gen3 idle-governor tuning verify "$STAGE/linux/"
       tar -C "$STAGE" -czf cmp50hx-unlock-linux.tar.gz .
       sha256sum cmp50hx-unlock-linux.tar.gz > cmp50hx-unlock-linux.tar.gz.sha256
     - |
@@ -79,6 +81,10 @@ package:linux:
            <(cut -d' ' -f1 cmp50hx-unlock-linux.tar.gz.sha256)
       tar -tzf "$D/payload.tar.gz" | grep -x './install.sh'
       tar -tzf "$D/payload.tar.gz" | grep -x './50HXUNLK.EFI'
+      tar -tzf "$D/payload.tar.gz" | grep -x './linux/install.sh'
+      tar -tzf "$D/payload.tar.gz" | grep -x './linux/build.sh'
+      tar -tzf "$D/payload.tar.gz" | grep -x './linux/linux-gen3/cmp50hx-gen3-train'
+      tar -tzf "$D/payload.tar.gz" | grep -x './linux/patches/cmp50hx/10-cmp50-early-gen3-retrain.patch'
       rm -rf "$D"
   artifacts:
     paths:

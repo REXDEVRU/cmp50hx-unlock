@@ -9,6 +9,12 @@
 #   4. create the "50HX Unlock" boot entry (idempotent), first in BootOrder
 #   5. set BootNext so the very next boot runs the unlock once (safe test)
 #
+# Full Linux install: when this script runs from the release payload
+# (a linux/ tree beside it, shipped in cmp50hx-unlock-linux.run), it
+# also runs that tree's install.sh after the EFI deploy — patched
+# kernel modules, modprobe options and the staged Gen3 trainer
+# (docs/LINUX-GEN3.md). Pass --efi-only to deploy just the EFI.
+#
 # Rollback: bash install-linux.sh --remove
 # Modified 20 GB cards (issue #39): bash install-linux.sh --fb-20g forces
 # the 20 GiB geometry via the fb=20g load option.
@@ -27,10 +33,12 @@ die() { printf '[50hx] ERROR: %s\n' "$*" >&2; exit 1; }
 
 REMOVE=0
 FB_20G=0
+EFI_ONLY=0
 EFI_OVERRIDE=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --remove) REMOVE=1; shift ;;
+        --efi-only) EFI_ONLY=1; shift ;;
         --fb-20g) FB_20G=1; shift ;;
         --efi)
             [[ $# -ge 2 ]] || die "--efi requires a file path"
@@ -39,7 +47,7 @@ while [[ $# -gt 0 ]]; do
         -h|--help)
             echo "usage: bash install-linux.sh [--fb-20g] [--efi SIGNED.EFI] [--remove]"
             exit 0 ;;
-        *) die "unknown option: $1" ;;
+        *) die "unknown option: $1 (supported: --remove, --efi-only, --fb-20g, --efi FILE)" ;;
     esac
 done
 
@@ -173,3 +181,16 @@ say "Done. Reboot to activate. After reboot verify with:"
 say "  sudo grep -a UNLOCKED /boot/efi/50hx_log.txt"
 say "Every later boot unlocks automatically (entry is first in BootOrder)."
 say "Rollback: sudo bash $0 --remove"
+
+# --- 6. full Linux install from the release payload (when present) -------------
+if [[ "${EFI_ONLY}" -eq 0 && -f "$SELF_DIR/linux/install.sh" ]]; then
+    say ""
+    say "Installing the patched Linux modules + Gen3 trainer from the payload"
+    say "(linux/install.sh; takes several minutes, downloads/builds as needed)"
+    CMP_LOCAL_REPO_DIR="$SELF_DIR/linux" bash "$SELF_DIR/linux/install.sh" \
+        || die "Linux payload install failed (EFI deploy itself succeeded; rerun anytime with: CMP_LOCAL_REPO_DIR=$SELF_DIR/linux sudo bash $SELF_DIR/linux/install.sh)"
+    say "Full Linux install complete. Reboot, then verify Gen3 with:"
+    say "  systemctl status cmp50hx-gen3.service; cat /sys/bus/pci/devices/*/current_link_speed"
+else
+    say "(no linux/ payload beside this installer — EFI-only install)"
+fi

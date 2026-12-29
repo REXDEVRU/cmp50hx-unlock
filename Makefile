@@ -24,12 +24,14 @@ efi:
 	cd efi-unlock && ./build.sh
 
 $(PAYLOAD_TGZ): efi
-	rm -rf $(STAGE_DIR); mkdir -p $(STAGE_DIR)
+	rm -rf $(STAGE_DIR); mkdir -p $(STAGE_DIR)/linux
 	cp efi-unlock/install-linux.sh                          $(STAGE_DIR)/install.sh
 	cp efi-unlock/sign-efi.sh                               $(STAGE_DIR)/
 	cp efi-unlock/50HXUNLK.EFI                              $(STAGE_DIR)/
 	sha256sum efi-unlock/50HXUNLK.EFI                       > $(STAGE_DIR)/50HXUNLK.EFI.sha256
 	cp efi-unlock/README.md                                 $(STAGE_DIR)/
+	cp install.sh build.sh install-initramfs.sh             $(STAGE_DIR)/linux/
+	cp -r patches cmp50hx linux-gen3 idle-governor tuning verify $(STAGE_DIR)/linux/
 	tar -C $(STAGE_DIR) -czf $(PAYLOAD_TGZ) .
 	sha256sum $(PAYLOAD_TGZ) > $(PAYLOAD_TGZ).sha256
 	@echo "wrote $(PAYLOAD_TGZ) ($(shell wc -c < $(PAYLOAD_TGZ)) bytes)"

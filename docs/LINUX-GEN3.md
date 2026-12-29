@@ -8,6 +8,13 @@ trainer and the systemd unit.
 
 A Russian translation is in [`LINUX-GEN3.RU.md`](LINUX-GEN3.RU.md).
 
+> **Since v1.3.0, steps 3–4 below are automated:** the release
+> `cmp50hx-unlock-linux.run` (or the repo-root `install.sh`) installs
+> the patched modules, the NVreg modprobe options, the RM helper, the
+> trainer and the idle governor by itself. BIOS (step 1) and
+> verification remain manual. This text is kept as an exact
+> description of what the installer does, and for manual installs.
+
 ## Validated configuration and result
 
 The sequence was validated on a host with three CMP 50HX cards:

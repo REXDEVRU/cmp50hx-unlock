@@ -28,7 +28,10 @@
 set -Eeuo pipefail
 
 readonly driver_version="610.43.03"
-readonly repo_tarball="https://github.com/xrip/cmp50hx-unlock/archive/refs/heads/master.tar.gz"
+# CMP_REPO_TARBALL overrides the download URL; CMP_LOCAL_REPO_DIR (set by the
+# release .run payload) copies that tree instead of downloading anything.
+readonly repo_tarball="${CMP_REPO_TARBALL:-https://github.com/xrip/cmp50hx-unlock/archive/refs/heads/master.tar.gz}"
+readonly local_repo_dir="${CMP_LOCAL_REPO_DIR:-}"
 readonly nvidia_run_url="https://us.download.nvidia.com/XFree86/Linux-x86_64/${driver_version}/NVIDIA-Linux-x86_64-${driver_version}.run"
 # SHA-256 of the .run package above, pinned from the official download.
 readonly nvidia_run_sha256="45e2d4c134a23c35e50f253a4aa63e7e5e8d17e3d185d4a07c8a58e9612ed392"
@@ -166,11 +169,18 @@ if [[ -d "${install_dir}.old-${ts}" ]]; then
     rm -rf "${install_dir}.old-${ts}"
 fi
 
-repo_tar="$(mktemp)"
-log "downloading repository"
-curl -fsSL --retry 3 -o "${repo_tar}" "${repo_tarball}"
-tar -xzf "${repo_tar}" -C "${install_dir}" --strip-components=1
-rm -f "${repo_tar}"
+if [[ -n "${local_repo_dir}" ]]; then
+    [[ -f "${local_repo_dir}/build.sh" ]] \
+        || die "local repository dir ${local_repo_dir} has no build.sh"
+    log "using local repository tree from ${local_repo_dir} (release payload)"
+    cp -a "${local_repo_dir}/." "${install_dir}/"
+else
+    repo_tar="$(mktemp)"
+    log "downloading repository"
+    curl -fsSL --retry 3 -o "${repo_tar}" "${repo_tarball}"
+    tar -xzf "${repo_tar}" -C "${install_dir}" --strip-components=1
+    rm -f "${repo_tar}"
+fi
 [[ -f "${install_dir}/build.sh" ]] || die "repository layout broken: build.sh missing"
 
 # --- 4. NVIDIA userland (.run, no kernel module) ----------------------------
@@ -253,8 +263,11 @@ printf 'blacklist nouveau\n' > /etc/modprobe.d/cmp-unlock.conf
 
 # the patched cmp50hx module carries the ReBAR size as a module option;
 # cmp50_pcie_gen3=1 targets PCIe Gen3 with automatic Gen2 fallback
-# (set to 0 in /etc/modprobe.d/cmp50hx-unlock.conf for Gen2 only)
-printf 'options nvidia cmp50_rebar_size=%s cmp50_pcie_gen3=1\n' "${rebar_selector}" \
+# (set to 0 in /etc/modprobe.d/cmp50hx-unlock.conf for Gen2 only).
+# The two NVreg options let RM accept SET_PCIE_SPEED retrain requests
+# (without them SET(3) returns 0x56 NV_ERR_NOT_SUPPORTED instead of
+# arming the Gen3 target); the staged Gen3 trainer in 6b relies on them.
+printf 'options nvidia cmp50_rebar_size=%s cmp50_pcie_gen3=1 NVreg_EnablePCIeGen3=1 NVreg_RegistryDwords="RMPcieLinkSpeed=0x5"\n' "${rebar_selector}" \
     > /etc/modprobe.d/cmp50hx-unlock.conf
 log "BAR1 selector ${rebar_selector} ($(( 1 << (rebar_selector + 6) )) MiB)"
 depmod -a "${krel}"
@@ -271,23 +284,55 @@ else
     die "initramfs setup failed"
 fi
 
-# --- 6b. cmp50hx: PCIe Gen2 boot service --------------------------------------
+# --- 6b. cmp50hx: PCIe speed boot service (Gen3 trainer, Gen2 fallback) --------
+#
+# The patched driver preserves the adopted Gen3 capability and its own
+# retrain falls back to Gen2; reaching 8 GT/s on Linux needs the staged
+# userspace sequence (docs/LINUX-GEN3.md): wait for forced P8, prime the
+# Gen3 target via RM SET_PCIE_SPEED(2) then SET_PCIE_SPEED(3), then run
+# the policy/root-port retrain helper with CMP50_PCIE_GEN=3. When the
+# linux-gen3/ files are present they replace the plain Gen2 service
+# (which stays installed but disabled; the two units conflict).
 
+gen3_trainer=0
 if [[ "${card}" == cmp50hx ]]; then
     runtime_dir="${install_dir}/cmp50hx"
     [[ -f "${runtime_dir}/cmp50hx-gen2.sh" ]] || die "repository layout broken: cmp50hx/cmp50hx-gen2.sh missing"
     install -m 0755 "${runtime_dir}/cmp50hx-gen2.sh" /usr/local/sbin/cmp50hx-gen2
     install -m 0644 "${runtime_dir}/cmp50hx-gen2.service" /etc/systemd/system/cmp50hx-gen2.service
-    systemctl daemon-reload
-    systemctl enable cmp50hx-gen2.service >/dev/null
-    log "installed and enabled cmp50hx-gen2.service (the card unlocks its PCIe speed registers a few minutes after boot; the service retrains to Gen2 then; NOT started now)"
+    gen3_dir="${install_dir}/linux-gen3"
+    if [[ -f "${gen3_dir}/cmp50hx-gen3-train" && -f "${gen3_dir}/cmp50hx-rm-pcie.c" \
+            && -f "${gen3_dir}/cmp50hx-gen3.service" ]]; then
+        log "building the Linux RM PCIe helper (cmp50hx-rm-pcie)"
+        cc -O2 -Wall -Wextra -Werror -std=c11 \
+            "${gen3_dir}/cmp50hx-rm-pcie.c" -o "${install_dir}/cmp50hx-rm-pcie" \
+            || die "could not build cmp50hx-rm-pcie"
+        # the policy/retrain helper the trainer drives is the fork's
+        # cmp50hx-gen2.sh (CMP50_PCIE_GEN=3), installed under the name
+        # cmp50hx-gen3 just like on the reference host
+        install -m 0755 "${runtime_dir}/cmp50hx-gen2.sh" /usr/local/sbin/cmp50hx-gen3
+        install -m 0755 "${gen3_dir}/cmp50hx-gen3-train" /usr/local/sbin/cmp50hx-gen3-train
+        install -m 0755 "${install_dir}/cmp50hx-rm-pcie" /usr/local/sbin/cmp50hx-rm-pcie
+        install -m 0644 "${gen3_dir}/cmp50hx-gen3.service" /etc/systemd/system/cmp50hx-gen3.service
+        systemctl daemon-reload
+        systemctl stop cmp50hx-gen2.service >/dev/null 2>&1 || true
+        systemctl disable cmp50hx-gen2.service >/dev/null 2>&1 || true
+        systemctl enable cmp50hx-gen3.service >/dev/null
+        gen3_trainer=1
+        log "installed and enabled cmp50hx-gen3.service (staged Gen3 training at boot: P8 + RM priming + root-port retrain, Gen2 fallback; NOT started now)"
+    else
+        systemctl daemon-reload
+        systemctl enable cmp50hx-gen2.service >/dev/null
+        log "installed and enabled cmp50hx-gen2.service (linux-gen3/ missing; plain policy/retrain service, NOT started now)"
+    fi
 fi
 
 # --- 6c. optional idle P-state governor -------------------------------------
 
 # CMP cards do not lower their own P-state request, so this supervisor forces
-# P8 while idle and returns to P16 on load. Optional and independent of the
-# unlock: the unit is always installed, but only enabled on request.
+# P8 while idle and returns to P16 on load. Optional for the basic unlock
+# (unit always installed, enabled on request), but required by the Gen3
+# trainer, which waits for every GPU in forced P8 before RM priming.
 governor_state="installed, NOT enabled (enable: systemctl enable --now cmp-idle-governor)"
 governor_dir="${install_dir}/idle-governor"
 if [[ -f "${governor_dir}/cmp-governor.c" ]]; then
@@ -300,7 +345,7 @@ if [[ -f "${governor_dir}/cmp-governor.c" ]]; then
     install -m 0644 "${governor_dir}/cmp-idle-governor.service" \
         /etc/systemd/system/cmp-idle-governor.service
     systemctl daemon-reload
-    if [[ "${idle_governor}" -eq 1 ]]; then
+    if [[ "${idle_governor}" -eq 1 || "${gen3_trainer}" -eq 1 ]]; then
         if systemctl enable cmp-idle-governor.service >/dev/null 2>&1 \
                 && systemctl restart cmp-idle-governor.service >/dev/null 2>&1; then
             governor_state="ENABLED and running (idle power should drop within ~30s)"
@@ -376,6 +421,7 @@ cat <<EOF
 
 PASS_CMP50HX_INSTALL
 Modules    : /lib/modules/${krel}/updates/nvidia*.ko (patched ${driver_version})
+PCIe speed : cmp50hx-gen3.service staged Gen3 trainer (gen3_trainer=${gen3_trainer}; see docs/LINUX-GEN3.md)
 Repository : ${install_dir}
 Log        : ${install_dir}/logs/install-${ts}.log
 Live check : ${live_check}

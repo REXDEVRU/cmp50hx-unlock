@@ -38,14 +38,16 @@ or the Linux `cmp50hx-gen2.service`.
 
 ## Linux PCIe Gen3 activation
 
-The one-click flow and `cmp50hx-gen2.service` cover the compute unlock and
-Gen2. PCIe Gen3 on Linux with driver `610.43.03` additionally requires the
-capability-retaining kernel patch from this repository, Gen3-capable root ports in
-BIOS, the Gen3 EFI payload, the Linux RM helper and a staged userspace
-trainer. The full procedure — BIOS settings, modprobe options, boot unit,
-and verification — is in the [Linux PCIe Gen3 guide](docs/LINUX-GEN3.md)
-([Russian](docs/LINUX-GEN3.RU.md)). It was validated on three CMP 50HX cards
-at `8.0 GT/s x16` over clean boots and an ordinary reboot.
+**Done and hardware-verified on Linux.** The one-click `.run` installs
+the whole Gen3 stack automatically (EFI payload, capability-retaining
+kernel patch 10 in the patched module, modprobe RM options, and the
+staged `cmp50hx-gen3.service` trainer with its RM helper). The only
+host-side prerequisite left manual is a Gen3-capable root port in BIOS.
+Verified at `8.0 GT/s x16` on GPU and upstream port after clean boots:
+three-card host (kernel 6.8.0-136) and single-card host (kernel
+7.0.0-44), no NVRM Xid on the GPU links. Full procedure, BIOS settings
+and verification lines: [Linux PCIe Gen3 guide](docs/LINUX-GEN3.md)
+([Russian](docs/LINUX-GEN3.RU.md)).
 
 To build the bundles yourself: `make release` (Linux + Windows
 toolchain needed — see `Makefile`). CI ships them automatically: GitHub
@@ -658,8 +660,11 @@ on slot/riser signal integrity at 8 GT/s per host.
 Linux uses the same policy and EFI preparation, but GSP-RM `610.43.03` still
 falls back to Gen2 when the driver's own retrain runs. The tested Linux route
 forces P8, primes the Gen3 target with RM `SET_PCIE_SPEED(2)`/`SET_PCIE_SPEED(3)`
-and then runs the fork policy/upstream retrain. See the
-[Linux PCIe Gen3 guide](docs/LINUX-GEN3.md) and the Russian
+and then runs the fork policy/upstream retrain. **Linux Gen3 is done and
+verified live** (three-card host on kernel 6.8.0-136 and a single-card
+host on kernel 7.0.0-44: `8.0 GT/s x16` on both ends, `PASS_GEN3_TRAINED`);
+the release `.run` / `install.sh` install this trainer automatically.
+See the [Linux PCIe Gen3 guide](docs/LINUX-GEN3.md) and the Russian
 [version](docs/LINUX-GEN3.RU.md) for the complete sequence, pitfalls and
 verification lines.
 
