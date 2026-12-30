@@ -30,9 +30,22 @@ research record. A separate opt-in pre-OS EFI build
 (`efi-unlock/build.sh --tpc58`) now recovers one healthy `[OFF]` TPC via
 volatile FLOORSWEEP_PLM fuse-shadow override, reaching **29/36 TPC = 58 SM /
 3712 CUDA / 232 TMU** on the validated `10de:1e09 / 10de:1554` board
-(CUDA + `ssdiag` + GPU-Z verified). This does not change the RT/codec
-conclusions above and is per-card (never force `[DEF]` TPCs). See
+(CUDA + `ssdiag` + GPU-Z verified). This does not change the RT conclusion
+above and is per-card (never force `[DEF]` TPCs). See
 [`TPC58.md`](TPC58.md) / [`TPC58_RU.md`](TPC58_RU.md).
+
+**2026-12-30 addendum — NVDEC/NVENC activation (production-verified):** a
+separate opt-in second-stage pre-OS EFI
+([`codec-fuse/`](../codec-fuse/README.md)) runs after the NVUU all-gates
+loader and clears the volatile fuse-shadow bits `OPT_NVDEC_DISABLE`
+(`0x21378`) `0x7 -> 0x6` and `OPT_NVENC_DISABLE` (`0x21414`) `0x3 -> 0x0` on
+every `10de:1e09` card. Readback `6/0` and status `6/2` are verified; a
+mismatch restores the old values. On the three-GPU reference host RM exposes
+`NVDEC0`/`NVENC0` (`engine_count=9`, one class each), the NVDEC0 window
+replaces `0xbadf1301` with live registers, and H.264/HEVC NVENC and NVDEC work
+on every GPU. The change is volatile, requires the NVUU all-gates chain, does
+not touch OTP/VBIOS, and is independent of the kernel package and RT result.
+See [`research/CMP50_CODEC_UNLOCK.md`](research/CMP50_CODEC_UNLOCK.md).
 
 ## Target
 
@@ -58,9 +71,11 @@ It saves rollback data, does not unload the live driver, and includes one live
 verification command. The full remote build passed on kernel
 `6.8.0-137-generic` on 2026-08-13.
 
-This package does not claim real RT execution, a link wider than x4, display,
-NVDEC, or NVENC. The 56 RT-core value opens the host API only; the physical RT
-execution fuse remains closed.
+This package does not claim real RT execution, a link wider than x4, or
+display output. The 56 RT-core value opens the host API only; the physical RT
+execution fuse remains closed. NVDEC/NVENC are not part of this kernel
+package; they are activated separately by the pre-OS
+[`codec-fuse/`](../codec-fuse/README.md) second stage.
 
 ### Host ReBAR state
 
@@ -1997,7 +2012,7 @@ wrappers check the patched hashes. System files stay unchanged.
 | PCIe width | Working at x4; bridge maximum is x8; no width override is used | Board inspection and a separate width experiment for anything above x4 |
 | PCIe speed | Working Gen2 after protected TU102 policy setup and bridge retrain; OpenCL transfer bandwidth doubled | Keep cold-boot, Xid/AER, and transfer-bandwidth regression checks |
 | Display | Display fuse and missing board output path are separate | Fuse read, engine list, board check |
-| NVENC/NVDEC | May be fused off | Fuse read, engine list, encode/decode test |
+| NVENC/NVDEC | Stock fuse-off (`7/3`); separate pre-OS [`codec-fuse/`](../codec-fuse/README.md) stage clears to `6/0` and exposes NVDEC0/NVENC0 | Verified on three-GPU Linux host (RM, encode/decode, stress, reboot); not in kernel package; other hosts/Windows need validation |
 | CUPTI/Nsight | Working for nvprof 12.0.146, Nsight Compute 2022.4.1, and Nsight Systems 2022.4.2 with private, hash-gated copies; real API, kernel, and SM-counter records captured | Keep system files unchanged and add separate guarded patterns for newer builds |
 | Driver profiler gate | Patch 08 clears the CPU-RM CMP flag for the supported CMP 50HX IDs | Not yet built or live-checked with stock tools; capture CUDA kernel and SM-counter data |
 | Secure firmware path | Stockflow is locally working; direct code replacement is still signed/blocked | Exact FECS/GPCCS image and context trace |
@@ -2033,9 +2048,13 @@ The useful candidates are therefore:
    disproved.
 
 The following are currently poor unlock targets: display (`DISPLAY_ENABLED=0`),
-NVDEC (`0x21378 & 7 = 7`, no NVDEC classes), NVENC (no NVENC classes), extra
-SMs, and extra memory. These have a hardware or fuse boundary. PCIe Gen2 is no
-longer in this list; it is part of the supported all-feature package.
+extra SMs, and extra memory. These have a hardware or fuse boundary.
+NVDEC/NVENC were in this list for the stock driver, but on `10de:1e09` the
+fuse-shadow disables are cleared by the separate pre-OS
+[`codec-fuse/`](../codec-fuse/README.md) stage (`NVDEC_DISABLE=0x6`,
+`NVENC_DISABLE=0x0`); see
+[`research/CMP50_CODEC_UNLOCK.md`](research/CMP50_CODEC_UNLOCK.md). PCIe Gen2
+is no longer in this list; it is part of the supported all-feature package.
 
 ## Read-only baseline
 
@@ -2136,8 +2155,9 @@ sudo "$BIN" compute50hx-v534 stockflow-probe \
 Success must include the package full-speed gate, a clean post-restore driver,
 the same correct benchmark outputs, and no new Xid or hard Booter/GSP error.
 
-Display, video engines, and 3D class support remain separate experiments.
-PCIe Gen2 is now live-proved in the all-feature package.
+Display and 3D class support remain separate experiments. NVDEC/NVENC use the
+separate pre-OS [`codec-fuse/`](../codec-fuse/README.md) stage; PCIe Gen2 is
+live-proved in the all-feature package.
 
 ## Unverified GSP registry branch
 

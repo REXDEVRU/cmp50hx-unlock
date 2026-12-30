@@ -1,4 +1,4 @@
-Русская версия: [README.RU.md](README.RU.md) · [20 GB guide](docs/20GB.md) · [20 GB guide (RU)](docs/20GB_RU.md) · [Linux Gen3 guide](docs/LINUX-GEN3.md) · [Linux Gen3 guide (RU)](docs/LINUX-GEN3.RU.md) · [+2 SM / 58 SM guide](docs/TPC58.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md)
+Русская версия: [README.RU.md](README.RU.md) · [20 GB guide](docs/20GB.md) · [20 GB guide (RU)](docs/20GB_RU.md) · [Linux Gen3 guide](docs/LINUX-GEN3.md) · [Linux Gen3 guide (RU)](docs/LINUX-GEN3.RU.md) · [+2 SM / 58 SM guide](docs/TPC58.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [NVDEC/NVENC guide](docs/research/CMP50_CODEC_UNLOCK.md)
 
 # CMP 50HX 610.43.03 unlock guide
 
@@ -123,6 +123,43 @@ TPC to the first detected CMP 50HX per boot; on a multi-GPU host use NVUU RC6
 with `tpc_unlock = all-off` and `quadro = false` so every card receives TPC
 (see [Multi-GPU hosts](docs/TPC58.md#multi-gpu-hosts)), and verify CUDA
 `multiProcessorCount` on each device.
+
+## Optional NVDEC/NVENC activation (production-verified)
+
+**Done and verified on a three-GPU CMP 50HX production host.** A separate
+opt-in second-stage EFI, [`codec-fuse/`](codec-fuse/README.md),
+runs immediately after the NVUU all-gates loader. It clears the volatile
+fuse-shadow disables on every `10de:1e09` card:
+
+- `NV_FUSE_OPT_NVDEC_DISABLE` (`0x21378`): `0x7 -> 0x6`
+- `NVENC_DISABLE` (`0x21414`): `0x3 -> 0x0`
+
+The stage reads the open gates left by NVUU, accepts only the stock `7/3` or
+already-cleared `6/0` fuse values, requires exact readback `6/0` and status
+`6/2`, restores the old values on failure, and chainloads Ubuntu's shim. It
+does not write `FUSE_WDATA`/`CMD_WRITE`, burn OTP, flash VBIOS, or patch the
+driver. On the tested host RM reports `NVDEC0` and `NVENC0` (`engine_count=9`,
+one class each), NVDEC0 registers replace the `0xbadf1301` sentinel, and
+FFmpeg `h264_nvenc`, `hevc_nvenc`, `h264_cuvid`, and `hevc_cuvid` succeed on
+all three GPUs. An 8-second concurrent 1080p60 H.264 encode on all three GPUs
+passed with encoder utilization 71% / 88% / 13%, and the activation persisted
+across a normal reboot with no NVRM Xid or GPU AER errors.
+
+This feature is separate from the one-click bundles and the kernel patch
+series. It requires the NVUU all-gates boot chain (with `tpc_unlock = all-off`)
+and the Ubuntu shim path; only `NVDEC0`/`NVENC0` are enabled. Build, install,
+verify, and rollback:
+
+```bash
+cd codec-fuse
+sudo ./install.sh --esp /boot/efi
+sudo reboot
+sudo ./verify.sh --esp /boot/efi --functional
+```
+
+Full mechanism, register map, validation results, and limits:
+[`codec-fuse/README.md`](codec-fuse/README.md) and
+[`docs/research/CMP50_CODEC_UNLOCK.md`](docs/research/CMP50_CODEC_UNLOCK.md).
 
 ## UEFI compute unlock (working, no kernel patches needed)
 

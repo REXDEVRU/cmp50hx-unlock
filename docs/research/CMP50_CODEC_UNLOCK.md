@@ -1,0 +1,426 @@
+# CMP 50HX NVDEC/NVENC activation
+
+Status: **production-verified on a three-GPU CMP 50HX host** (all three
+`10de:1e09`, Linux, NVIDIA 610.43.03). NVDEC0 and NVENC0 are enabled by a
+volatile fuse-shadow write performed by a second-stage UEFI application after
+the NVUU all-gates pre-OS loader. The activation is applied on every boot,
+survives a normal reboot, and is verified with NVIDIA RM, FFmpeg, and
+concurrent encoder load on every GPU.
+
+This is **not** a host-local experiment. The implementation, installer,
+verifier, and documentation live in [`codec-fuse/`](../../codec-fuse/README.md).
+The feature is independent of the kernel patch series: it does not patch the
+NVIDIA driver, does not modify VBIOS, and does not burn any one-time
+programmable (OTP) fuse.
+
+## Short version
+
+On a stock CMP 50HX the codec engines are masked by fuse-shadow registers:
+
+| Register | BAR0 offset | Stock value | Activated value |
+|---|---:|---:|---:|
+| `NV_FUSE_OPT_NVDEC_DISABLE` | `0x21378` | `0x7` | `0x6` |
+| `OPT_NVENC_DISABLE` / `NVENC_DISABLE` | `0x21414` | `0x3` | `0x0` |
+| `STATUS_OPT_NVDEC` | `0x21C24` | `0x7` | `0x6` |
+| `STATUS_OPT_NVENC` | `0x21D68` | `0x3` | `0x2` |
+
+Writing `6` and `0` is accepted only while the NVUU all-gates payload has
+opened the fuse-shadow access preconditions (`EN_SW_OVERRIDE=1`,
+`FUSE_WDATA=0`, `FLOORSWEEP_PLM=0xffffffff`, and the PMGR gates open). The
+second-stage EFI waits for the OS driver to initialize GSP/RM with these
+values in place. RM then reports `NVDEC0` and `NVENC0` on every card, and
+`h264_nvenc`, `hevc_nvenc`, `h264_cuvid`, and `hevc_cuvid` work.
+
+## Why the stock card exposes no codecs
+
+A stock CMP 50HX has `OPT_NVDEC_DISABLE=0x7` and `NVENC_DISABLE=0x3`. Before
+activation the NVIDIA driver initializes GSP/RM without `NVDEC0`/`NVENC0`
+engine classes, and the NVDEC register windows read the sentinel value
+`0xbadf1301`. This is a fuse-shadow restriction, not a missing kernel class or
+a driver configuration toggle.
+
+The raw device values were read from BAR0 through `resource0` before any
+writes. They were identical on all three GPUs. The fuse bits match the
+corresponding retail TU106 pattern (RTX 2060: NVDEC `6`/status `6`, NVENC
+`0`/status `2`): bit 0 is the active disable bit, while the remaining bits
+stay fixed.
+
+A read-only register snapshot on the stock CMP 50HX showed:
+
+| Register | Offset | Value | Meaning |
+|---|---:|---:|---|
+| `PMC_ENABLE` | `0x200` | `0x90fdd1c1` | PMC codec bits already set (NVDEC0/1/2, NVENC0/1, NVJPG0) |
+| `NVDEC_DISABLE_CP` | `0x21458` | `0x0` | no CP disable |
+| `NVENC_DISABLE_CP` | `0x2145C` | `0x0` | no CP disable |
+| `NVDEC_DEFECTIVE` | `0x215E0` | `0x0` | not marked defective |
+| `NVENC_DEFECTIVE` | `0x215DC` | `0x0` | not marked defective |
+| `CTRL_OPT_NVDEC` | `0x21824` | `0x0` | no extra control mask |
+| `CTRL_OPT_NVENC` | `0x21968` | `0x0` | no extra control mask |
+
+This is why the software problem reduces to clearing two fuse-shadow disable
+fields before the driver initializes the engines.
+
+### Why a write was possible at all
+
+The first live check wrote the two fuse registers from Linux with `resource0`
+while the driver was loaded, observed `7 -> 6` and `3 -> 0`, saw the status
+registers become `6` and `2`, then immediately restored `7` and `3`. The values
+were accepted only under the open gates listed below. The test proved that the
+disable bits are writable shadow state rather than immutable OTP fuses. That
+is why a pre-OS write is sufficient.
+
+## Required preconditions: the NVUU all-gates stage
+
+The codec EFI is a **second stage**, not a standalone unlocker. It relies on
+the NVUU RC6 TU10x all-gates payload, which runs first and leaves the
+following state on every `10de:1e09` card:
+
+| Register | BAR0 offset | Required value |
+|---|---:|---:|
+| `EN_SW_OVERRIDE` | `0x21040` | `0x1` |
+| `FUSE_WDATA` | `0x2100C` | `0x0` |
+| `FLOORSWEEP_PLM` | `0x210DC` | `0xffffffff` |
+| PMGR gate `E5C4` | `0x0E5C4` | `0xffffffff` |
+| PMGR gate `E2B0` | `0x0E2B0` | `0xffffffff` |
+| PMGR gate `E2B4` | `0x0E2B4` | `0xffffffff` |
+
+The codec application reads all six values and refuses to write unless every
+value matches exactly. On the reference host, NVUU uses:
+
+```ini
+tpc_unlock = all-off
+quadro = false
+chain_target = \EFI\50HX\50HXUNLK-CODEC.EFI
+```
+
+The TPC `all-off` payload is still what opens the gates for every GPU; the
+codec stage does not reimplement the NVUU exploit or open the gates itself.
+The `chain_target` redirect makes NVUU call the codec EFI instead of loading
+the Ubuntu shim directly. The codec EFI then loads the shim itself, so the
+boot path is:
+
+```text
+NVUU RC6 all-gates (all GPUs)
+  -> \EFI\50HX\50HXUNLK-CODEC.EFI
+       clear fuse-shadow on every 10de:1e09
+       verify readback and STATUS
+  -> \EFI\ubuntu\shimx64.efi
+  -> Ubuntu
+  -> nvidia driver / GSP / RM initializes with NVDEC0 and NVENC0 present
+```
+
+`tx.ini` is parsed by NVUU. The pre-codec original, with
+`chain_target = \EFI\ubuntu\shimx64.efi`, is kept as
+`\tx.ini.bak-pre-codec` on the ESP. A reference configuration hash on the
+production host is:
+
+```text
+sha256(tx.ini)                 5d5d05ab20a1a2242f2f4a87f1301c3eb9fc986a544d0217742536c78235e35e
+sha256(tx.ini.bak-pre-codec)   44941323ded4dc3ee5db6c79ee933d27ff2cd4eff0c114a0620731799654e6d9
+```
+
+## Second-stage EFI implementation
+
+Source: [`codec_clear_efi.c`](../../codec-fuse/codec_clear_efi.c). Build script:
+[`build.sh`](../../codec-fuse/build.sh).
+
+The application runs as an x86_64 UEFI application built with gnu-efi. Its
+main path is:
+
+1. Clear the previous `\50hx_codec_log.txt` so a verifier never reads stale
+   results from an earlier boot.
+2. Enumerate PCI configuration space with legacy CF8/CFC access, checking all
+   buses, devices, and present functions for exact vendor/device ID
+   `0x10de:0x1e09` (`0x1E0910DE`).
+3. For each matching GPU:
+   - enable PCI Memory Space decoding if it is off (this was already on in
+     the production path, so normal boots do not write PCI config space);
+   - reject I/O BARs, invalid BAR0 values, and 64-bit BAR0 above 4 GiB;
+   - read the six gate/precondition registers;
+   - read `OPT_NVDEC_DISABLE`, `OPT_NVENC_DISABLE`, both `STATUS` registers,
+     the `*_CP`, `*_DEFECTIVE`, `CTRL_OPT_*`, and `PMC_ENABLE` diagnostic
+     registers;
+   - require `EN_SW_OVERRIDE=1`, `FUSE_WDATA=0`, `FLOORSWEEP_PLM=ffffffff`,
+     and all three PMGR gates `ffffffff`;
+   - accept only the stock `(NVDEC=0x7, NVENC=0x3)` or already-cleared
+     `(0x6, 0x0)` fuse values. Any other value — including `0xffffffff`,
+     `0xbadfxxxx`, or a value with unexpected bits — is skipped with
+     `RESULT SKIP` and no write happens;
+   - write the proven target values `OPT_NVDEC_DISABLE=0x6` and
+     `OPT_NVENC_DISABLE=0x0`, using only the offset values listed above;
+   - wait briefly, then require exact readback `6/0` and exact status
+     `6/2`. On any mismatch it restores the previously read fuse values and
+     emits `RESULT FAIL`.
+4. Log one `RESULT PASS` line per card and a final `cards processed: N` line.
+5. Chainload `\EFI\ubuntu\shimx64.efi` from the same filesystem device as the
+   codec EFI. If chainloading fails, it logs the status and returns to the
+   firmware.
+
+The code never writes `FUSE_WDATA`, never sets `CMD_WRITE`, never flashes the
+VBIOS, and never performs OTP burning. The only MMIO writes on the success
+path are the two fuse-shadow values. The only PCI config write is the
+conditional Memory Space enable mentioned above.
+
+### Integrity and safety guards
+
+- Exact VID/DID filter: only `10de:1e09` is touched.
+- Gate precondition check on every card before any write.
+- Strict fuse-value whitelist, added after the initial activation; the first
+  production binary (`5c9a34e8...`) had the write path but not this guard. The
+  guarded build is `0239f287...`.
+- Fixed target values and exact readback/status checks.
+- Restore of the original fuse values on a failed write/validation.
+- Log starts fresh every boot and records the raw gate, fuse, and status
+  values for post-boot audits.
+- `build.sh` compiles with `-Wall -Wextra -Werror`.
+
+## Host-side result
+
+After a boot through the codec stage, NVIDIA RM on each of the three GPUs
+reports `engine_count=9` and includes `NVDEC0` (`type 0x13`) and `NVENC0`
+(`type 0x1b`), each with `num_classes=1`. Before activation RM had
+`engine_count=7` and no NVDEC/NVENC engine classes. The `NVDEC0` BAR window at
+`0x830000` now reads live engine registers instead of `0xbadf1301`:
+
+```text
+NVDEC0 window 0x830000: 00000000 00000000 00000010 0000fc24
+```
+
+`NVDEC1` (`0x834000`) and `NVDEC2` (`0x838000`) remain `0xbadf1301`; only
+NVDEC0 and NVENC0 are activated. The `STATUS_OPT_NVDEC=0x6` and
+`STATUS_OPT_NVENC=0x2` values survive driver initialization, matching the
+post-write readback.
+
+A production boot log is available at `\50hx_codec_log.txt` on the ESP. Each
+of the three entries contains:
+
+```text
+=== 03:00.0 CMP50HX id=1e0910de ===
+gates EN=00000001 WDATA=00000000 FS=ffffffff E5C4=ffffffff E2B0=ffffffff E2B4=ffffffff
+pre NVDEC=00000007/00000007 NVENC=00000003/00000003 ...
+wrote NVDEC=00000006 NVENC=00000000 -> readback 00000006/00000000 status 00000006/00000002
+RESULT PASS: NVDEC_DISABLE=00000006 NVENC_DISABLE=00000000 (left cleared for driver init)
+...
+cards processed: 3
+```
+
+The same pattern is logged for `81:00.0` and `82:00.0`.
+
+## Build, install, verify, and roll back
+
+Run these commands on the target Linux host. The installer modifies the ESP
+and therefore needs root; `verify.sh` also needs root to read `resource0`.
+
+### Build
+
+Requirements: `build-essential` and `gnu-efi` headers/startup objects. The
+reference build used Ubuntu 22.04's gnu-efi 3.0.13.
+
+```bash
+cd codec-fuse
+sudo apt-get install build-essential gnu-efi
+./build.sh
+```
+
+The build creates `50HXCODEC.EFI` (55,739 bytes on the reference build) with
+sha256:
+
+```text
+0239f2873dae755a1b145afd2be1b040616bc132d2e2951ade99e6e49afeaa22  50HXCODEC.EFI
+```
+
+The exact binary hash can vary with the gnu-efi toolchain version; the source
+and the build flags are the audited inputs.
+
+### Install or update
+
+Prerequisites:
+
+- NVUU RC6 (or another all-gates loader with the exact same gate contract) is
+  installed as `\EFI\50HX\50HXUNLK-NVUU.EFI` and is the active boot path;
+- `\tx.ini` exists and has a `chain_target` line (the original Ubuntu shim
+  target in the reference setup);
+- `\EFI\ubuntu\shimx64.efi` exists on the same ESP.
+
+```bash
+sudo ./install.sh --esp /boot/efi
+sudo reboot
+sudo ./verify.sh --esp /boot/efi --functional
+```
+
+`install.sh` builds the EFI, saves the original `tx.ini` once as
+`tx.ini.bak-pre-codec`, installs `50HXCODEC.EFI` as
+`\EFI\50HX\50HXUNLK-CODEC.EFI`, and changes only the `chain_target` line. It
+preserves CRLF formatting and leaves BootOrder/boot entries untouched. It is
+safe to re-run: it keeps the original backup and only updates the EFI if the
+target line is already set.
+
+Options:
+
+| Option | Effect |
+|---|---|
+| `--esp DIR` | use a different ESP mount point |
+| `--efi FILE` | install a prebuilt EFI and skip `build.sh` |
+| `--no-build` | use `./50HXCODEC.EFI` without rebuilding |
+| `--dry-run` | print the planned changes without writing |
+| `--revert` | restore `tx.ini` from `tx.ini.bak-pre-codec` |
+
+`install.sh` refuses to run if the NVUU EFI or `tx.ini` is missing. After a
+successful install, reboot once and check the ESP log and `verify.sh`.
+
+### Host verification
+
+`verify.sh` is read-only (except for temporary files created under `/tmp` in
+`--functional` mode). It checks:
+
+- `chain_target` in `tx.ini` points at `\EFI\50HX\50HXUNLK-CODEC.EFI`;
+- the codec EFI exists and the fresh log has one `RESULT PASS` per detected
+  `10de:1e09` card, the matching `cards processed: N`, and no `FAIL`/`SKIP`;
+- on each card, the six gate/precondition values, exact fuse/status readback
+  `NVDEC=0x6/0x6`, `NVENC=0x0/0x2`, and a live NVDEC0 window that is not the
+  `0xbadf1301` sentinel;
+- with `--functional`, H.264 and HEVC NVENC encoding and H.264 and HEVC NVDEC
+  decoding on every GPU selected by UUID.
+
+The final production run printed:
+
+```text
+codec EFI sha256: 0239f2873dae755a1b145afd2be1b040616bc132d2e2951ade99e6e49afeaa22
+chain_target: \EFI\50HX\50HXUNLK-CODEC.EFI
+codec log: 3 PASS, 3 processed, cards=3
+PASS 0000:03:00.0: gates=True NVDEC=0x6/0x6 NVENC=0x0/0x2 NVDEC0=['00000000', '00000000', '00000010', '0000fc24']
+PASS 0000:81:00.0: gates=True NVDEC=0x6/0x6 NVENC=0x0/0x2 NVDEC0=['00000000', '00000000', '00000010', '0000fc24']
+PASS 0000:82:00.0: gates=True NVDEC=0x6/0x6 NVENC=0x0/0x2 NVDEC0=['00000000', '00000000', '00000010', '0000fc24']
+FUSE/LOG CHECK PASS
+PASS GPU 0 (GPU-ef97cb4e-71db-ad4c-675f-5b24579ee315): h264_nvenc hevc_nvenc h264_cuvid hevc_cuvid
+PASS GPU 1 (GPU-1d2cb886-dafd-9cd9-1474-fa0590dd727f): h264_nvenc hevc_nvenc h264_cuvid hevc_cuvid
+PASS GPU 2 (GPU-66cd91d4-aa43-3601-392e-de7ff2214b19): h264_nvenc hevc_nvenc h264_cuvid hevc_cuvid
+FUNCTIONAL CODEC CHECK PASS
+VERIFY PASS
+```
+
+`verify.sh --functional` exits non-zero if any card, log entry, fuse/status
+value, NVDEC0 window, or codec smoke test fails.
+
+### Disable only the codec stage
+
+Restore the original `chain_target` and reboot:
+
+```bash
+sudo ./install.sh --esp /boot/efi --revert
+sudo reboot
+```
+
+This leaves NVUU, TPC `all-off`, Gen3, and the rest of the system stack
+unchanged. The codec EFI opens with fuses `7/3` and no codec engines. A full
+pre-Gen3 snapshot rollback on the reference host also removes the codec EFI
+and its log/backup; see the host-specific rollback notes for the snapshot.
+
+### Why the change is volatile
+
+The fuse writes affect volatile shadow registers. A full power cycle returns
+the cards to `NVDEC=0x7`, `NVENC=0x3`, and no codec engines, while the next
+NVUU boot re-applies the codec stage and brings them back. `tx.ini` remains
+the permanent chain configuration; to stop re-applying the codec activation,
+remove the stage from the chain (`--revert`) rather than merely power-cycling
+the host.
+
+## Validation evidence
+
+All tests were run on the reference production host with three CMP 50HX cards
+(`0000:03:00.0`, `0000:81:00.0`, `0000:82:00.0`), NVUU RC6 multi-GPU TPC
+`all-off`, and NVIDIA 610.43.03.
+
+| Check | Result |
+|---|---|
+| Pre-OS codec stage on all three cards | `RESULT PASS` ×3; readback `6/0`; status `6/2`; `cards processed: 3` |
+| RM engine inventory | `engine_count=9`; `NVDEC0` and `NVENC0` present on all 3; `num_classes=1` each |
+| NVDEC0 window | Reads live registers instead of `0xbadf1301` on all 3 |
+| FFmpeg encode | `h264_nvenc` and `hevc_nvenc` return `rc=0` on all 3 GPUs |
+| FFmpeg decode | `h264_cuvid` and `hevc_cuvid` return `rc=0` on all 3 GPUs |
+| Binding | CUDA UUID selection via `CUDA_VISIBLE_DEVICES`; encoder utilization appears on the selected GPU |
+| Concurrent encoder load | 8-second 1080p60 H.264 on all 3 GPUs simultaneously; `rc=0` on all; `utilization.encoder` 71% / 88% / 13% |
+| Normal reboot persistence | After reboot, three `RESULT PASS` lines, codec engines in RM, and `h264_nvenc` `rc=0` on every GPU |
+| Guarded production build | Installed and rebooted; all three cards again passed; final `verify.sh --functional` returned `VERIFY PASS` |
+| Platform state | All GPU and root-port links `8.0 GT/s x16`; CUDA SM 62/66/60 (from NVUU TPC, not codec); `llama-server` active, `/health=200` |
+| Stability | No `NVRM: Xid` and no GPU AER errors after the codec tests or after reboot |
+
+The `62/66/60` SM counts come from the NVUU TPC `all-off` activation on this
+host; the codec stage changes only the two fuse-shadow registers documented
+above.
+
+### Building and testing the installer and verifier
+
+Before deploying the guarded build, the repository scripts were tested as
+follows:
+
+- `bash -n` on `build.sh`, `install.sh`, and `verify.sh`;
+- a fake-ESP install with `--efi`, verifying byte-exact preservation of the
+  original `tx.ini` in `tx.ini.bak-pre-codec`, CRLF retention, idempotent
+  re-install, and `--revert` restoring the exact original bytes;
+- production `--dry-run` confirming the planned path and existing backup;
+- production guarded build, install, reboot, and `verify.sh --functional`.
+
+## Known limitations and unresolved risks
+
+1. **Not standalone.** The codec stage requires NVUU all-gates (or an
+   equivalent loader) to leave the gate registers in the exact state above.
+   Without them it logs `RESULT SKIP` and does not write.
+2. **Only NVDEC0/NVENC0.** NVDEC1 and NVDEC2 remain unavailable; their windows
+   still read `0xbadf1301`. No attempt was made to enable them.
+3. **Linux and Ubuntu shim only in this implementation.** The chainload path
+   is hard-coded to `\EFI\ubuntu\shimx64.efi`. Other distributions need a
+   source change and revalidation. Windows driver/app behavior is not tested.
+4. **Platform assumptions.** x86_64 UEFI, legacy PCI CF8/CFC configuration
+   access, BAR0 below 4 GiB, and a BAR big enough to cover the fuse and NVDEC
+   windows. 64-bit BAR0 above 4 GiB and I/O BARs are rejected. Secure Boot
+   must be off or the codec EFI must be loaded through a trusted chain; the
+   production checks used Secure Boot off.
+5. **Volatile state.** Power cycling reverts the fuse shadow; the boot chain
+   re-applies it on every boot. If the chain is changed, activation stops.
+6. **Hardware scope.** Only `10de:1e09` CMP 50HX was tested. No claim is made
+   for other TU102 boards or for AV1 encode/decode; Turing does not have AV1
+   hardware encode.
+7. **Codec coverage.** The verification covers H.264 and HEVC encode/decode.
+   Other APIs (for example CUDA decode interop or application-specific NVENC
+   presets) were not exhaustively tested.
+8. **Display/RT are independent.** This activation does not enable display
+   output, ray tracing, extra SMs, or extra memory. Display remains a separate
+   hardware/soldering and software experiment.
+
+## Audit notes and source map
+
+The final review checked the following invariants against the implementation
+and live production boot:
+
+- only `10de:1e09` cards are modified, and only after all six gate
+  preconditions match;
+- invalid/poisoned fuse reads (`0xffffffff`, `0xbadfxxxx`, or any value other
+  than `7/3` or `6/0`) cannot reach a write;
+- the success path writes exactly `0x21378=0x6` and `0x21414=0x0`, and
+  validates readback `6/0` plus exact status `6/2`;
+- failed validation restores the original fuse values and is reported as
+  `RESULT FAIL`; `verify.sh` rejects `FAIL`/`SKIP` logs and stale/missing pass
+  counts;
+- EEPROM/OTP writes (`FUSE_WDATA`/`CMD_WRITE`) are never performed;
+- `install.sh` preserves the original `tx.ini` exactly once and restores it
+  byte-for-byte in `--revert`;
+- the build uses `-Wall -Wextra -Werror`;
+- the production binary deployed for the final test is the guarded build
+  `0239f287...`; the earlier `5c9a34e8...` binary is retained only as a
+  historical pre-guard build.
+
+Files:
+
+- [`codec_clear_efi.c`](../../codec-fuse/codec_clear_efi.c) — second-stage UEFI application.
+- [`build.sh`](../../codec-fuse/build.sh) — reproducible gnu-efi build.
+- [`install.sh`](../../codec-fuse/install.sh) — ESP install/update/revert.
+- [`verify.sh`](../../codec-fuse/verify.sh) — read-only host verification and optional codec smoke tests.
+- [`codec-fuse/README.md`](../../codec-fuse/README.md) — operator quick guide.
+
+Related background in this repository:
+
+- [TPC58 guide](../TPC58.md) — the NVUU/multi-GPU TPC context and why
+  `tpc_unlock = all-off` is used for all cards.
+- [CMP 50 HX research path](../CMP50HX.md) — register map, RT/display context,
+  and historical codec baseline.

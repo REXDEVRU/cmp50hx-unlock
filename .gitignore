@@ -4,3 +4,8 @@ artifacts/donor-work/
 artifacts/prod-backup-20261227/
 efi-unlock/blobs/v67_payload_display.bin
 efi-unlock/blobs/v67_payload_gen3.bin
+
+# codec-fuse build outputs
+codec-fuse/*.o
+codec-fuse/*.so
+codec-fuse/50HXCODEC.EFI

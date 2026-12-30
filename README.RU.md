@@ -1,6 +1,6 @@
 # Руководство по разблокировке CMP 50HX 610.43.03
 
-[Инструкция для 20 ГБ](docs/20GB_RU.md) · [English 20 GB guide](docs/20GB.md) · [Linux Gen3 (RU)](docs/LINUX-GEN3.RU.md) · [Linux Gen3 (EN)](docs/LINUX-GEN3.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [+2 SM / 58 SM (EN)](docs/TPC58.md)
+[Инструкция для 20 ГБ](docs/20GB_RU.md) · [English 20 GB guide](docs/20GB.md) · [Linux Gen3 (RU)](docs/LINUX-GEN3.RU.md) · [Linux Gen3 (EN)](docs/LINUX-GEN3.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [+2 SM / 58 SM (EN)](docs/TPC58.md) · [Активация NVDEC/NVENC (EN)](docs/research/CMP50_CODEC_UNLOCK.md)
 
 Этот репозиторий собирает и устанавливает патченные открытые модули ядра
 NVIDIA `610.43.03` для CMP 50HX (TU102). В руководстве описаны патчи
@@ -108,6 +108,45 @@ python3 linux-gen3/cmp50hx-tpc-diag.py --verbose
 используй NVUU RC6 с `tpc_unlock = all-off` и `quadro = false`, чтобы TPC
 получили все карты (см. [Хосты с несколькими GPU](docs/TPC58_RU.md#хосты-с-несколькими-gpu)),
 и проверяй CUDA `multiProcessorCount` на каждом устройстве.
+
+## Опционально: активация NVDEC/NVENC (проверено в продакшене)
+
+**Выполнено и проверено на продакшен-хосте с тремя CMP 50HX.** Отдельный
+opt-in второй EFI-этап [`codec-fuse/`](codec-fuse/README.md)
+запускается сразу после NVUU all-gates и снимает летучие fuse-shadow запреты
+на всех картах `10de:1e09`:
+
+- `NV_FUSE_OPT_NVDEC_DISABLE` (`0x21378`): `0x7 -> 0x6`;
+- `NVENC_DISABLE` (`0x21414`): `0x3 -> 0x0`.
+
+Этап проверяет открытые гейты, оставленные NVUU, принимает только исходные
+значения `7/3` или уже очищенные `6/0`, требует точного readback `6/0` и
+статусов `6/2`, при ошибке восстанавливает старые значения и загружает
+Ubuntu shim. Он не пишет `FUSE_WDATA`/`CMD_WRITE`, не прожигает OTP, не
+прошивает VBIOS и не патчит драйвер. На проверенном хосте RM показывает
+`NVDEC0` и `NVENC0` (`engine_count=9`, по одному engine class), окно NVDEC0
+читается как реальные регистры вместо `0xbadf1301`, а FFmpeg `h264_nvenc`,
+`hevc_nvenc`, `h264_cuvid` и `hevc_cuvid` работают на всех трёх GPU.
+Одновременное 8-секундное кодирование 1080p60 H.264 на трёх GPU прошло с
+загрузкой энкодеров 71% / 88% / 13%; режим сохраняется после обычной
+перезагрузки, без NVRM Xid и ошибок GPU AER.
+
+Функция не входит в one-click архивы и серию патчей ядра. Для неё нужна
+загрузочная цепочка NVUU all-gates (`tpc_unlock = all-off`) и путь к Ubuntu
+shim; включаются только `NVDEC0`/`NVENC0`. Сборка, установка, проверка и
+откат:
+
+```bash
+cd codec-fuse
+sudo ./install.sh --esp /boot/efi
+sudo reboot
+sudo ./verify.sh --esp /boot/efi --functional
+```
+
+Полный механизм, карта регистров, результаты проверок и ограничения:
+[`codec-fuse/README.md`](codec-fuse/README.md) и
+[`docs/research/CMP50_CODEC_UNLOCK.md`](docs/research/CMP50_CODEC_UNLOCK.md)
+(подробная статья на английском).
 
 ## UEFI-разблокировка вычислений (работает, патчи ядра не нужны)
 
