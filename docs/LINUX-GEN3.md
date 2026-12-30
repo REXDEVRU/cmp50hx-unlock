@@ -22,7 +22,9 @@ A Russian translation is in [`LINUX-GEN3.RU.md`](LINUX-GEN3.RU.md).
 > skip EFI deployment, `--rebar-32g` / `--fb-20g` for those hardware options,
 > or `--dry-run` to print the plan. TPC safety, register map and limits:
 > [`TPC58.md`](TPC58.md) / [`TPC58_RU.md`](TPC58_RU.md). BIOS settings and
-> final verification remain manual.
+> final verification remain manual. `CMP_INSTALL_DIR=/path` stages the
+> repository tree outside the default `/opt/cmp50hx-unlock` (useful when a
+> separate management wrapper validates that directory).
 
 ## Full-stock to full-unlock OpenCL test
 

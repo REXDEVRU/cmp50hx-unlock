@@ -42,6 +42,12 @@ Options:
   --dry-run      print the planned commands without changing the system.
   -h, --help     show this help.
 
+Environment:
+  CMP_INSTALL_DIR=/path  stage the Linux stack in a non-default directory
+                         (install.sh default: /opt/cmp50hx-unlock).  Useful
+                         to preserve an existing installation tree used by
+                         a separate rollback/baseline wrapper.
+
 Standard one-command install:
   sudo bash ./install-gen3.sh
 

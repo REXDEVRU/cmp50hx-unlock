@@ -40,7 +40,7 @@ readonly local_repo_dir="${CMP_LOCAL_REPO_DIR:-}"
 readonly nvidia_run_url="https://us.download.nvidia.com/XFree86/Linux-x86_64/${driver_version}/NVIDIA-Linux-x86_64-${driver_version}.run"
 # SHA-256 of the .run package above, pinned from the official download.
 readonly nvidia_run_sha256="45e2d4c134a23c35e50f253a4aa63e7e5e8d17e3d185d4a07c8a58e9612ed392"
-readonly install_dir="/opt/cmp50hx-unlock"
+readonly install_dir="${CMP_INSTALL_DIR:-/opt/cmp50hx-unlock}"
 readonly krel="$(uname -r)"
 
 log() { printf '[%s] %s\n' "$(date -u +%H:%M:%S)" "$*"; }
@@ -78,6 +78,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ ${EUID} -eq 0 ]] || die "run as root (sudo)"
+[[ "${install_dir}" == /* && "${install_dir}" != "/" ]] \
+    || die "CMP_INSTALL_DIR must be an absolute non-root path (got '${install_dir}')"
 [[ -r /etc/os-release ]] || die "cannot read /etc/os-release"
 # shellcheck disable=SC1091
 . /etc/os-release
@@ -351,6 +353,12 @@ if [[ -f "${governor_dir}/cmp-governor.c" ]]; then
     chmod 0755 "${governor_dir}/cmp-governor"
     install -m 0644 "${governor_dir}/cmp-idle-governor.service" \
         /etc/systemd/system/cmp-idle-governor.service
+    # The shipped unit default is /opt/cmp50hx-unlock; relocate it when the
+    # repository tree was staged elsewhere (CMP_INSTALL_DIR).
+    if [[ "${install_dir}" != "/opt/cmp50hx-unlock" ]]; then
+        sed -i "s|/opt/cmp50hx-unlock|${install_dir}|g" \
+            /etc/systemd/system/cmp-idle-governor.service
+    fi
     systemctl daemon-reload
     if [[ "${idle_governor}" -eq 1 || "${gen3_trainer}" -eq 1 ]]; then
         if systemctl enable cmp-idle-governor.service >/dev/null 2>&1 \
@@ -440,7 +448,7 @@ Next steps:
   1. Reboot to load the patched module at boot.
 
 Rollback:
-  modules : copy files from ${backup_dir:-/opt/cmp50hx-unlock/backups/} back to
+  modules : copy files from ${backup_dir:-${install_dir}/backups/} back to
             their original paths, then run: depmod -a ${krel}
   userland: sh ${run_file} --uninstall
 EOF
