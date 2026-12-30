@@ -122,7 +122,7 @@ One measured batch for `0000:03:00.0` was 3.633 TFLOPS. Its other four batches r
 
 The SGEMM table measures the TPC increment over a 56-SM compute-unlocked baseline. It does not measure the total gain from fully stock to the combined NVUU TPC and Gen3 state.
 
-The EFI applies the TPC/Gen3 policy to one detected CMP 50HX per boot; on a multi-GPU host only that first card receives the TPC state. Check the number of `[tpcall]` blocks in `50hx_log.txt` and CUDA `multiProcessorCount` per device. The TPC state is volatile and requires a cold boot.
+The combined test above used NVUU RC6, which applies TPC to all supported GPUs. The repository's own `50HXUNLK_TPC58.EFI` applies TPC to the first detected CMP 50HX per boot; on a multi-GPU host use NVUU with `tpc_unlock=all-off` and `quadro=false` so every card receives the TPC state (see [Multi-GPU hosts](TPC58.md#multi-gpu-hosts)). Check `TPC-EDIT: RESULT OK` lines in NVUU's `loader.log` (or `[tpcall]` blocks in `50hx_log.txt` for the repository EFI) and CUDA `multiProcessorCount` per device. The TPC state is volatile and requires a cold boot.
 
 ## Validated configuration and result
 
@@ -327,9 +327,10 @@ For the combined path, read the TPC map first (read-only BAR0):
 python3 linux-gen3/cmp50hx-tpc-diag.py --verbose
 ```
 
-Then either use `sudo bash ./install-gen3.sh --tpc` to build and deploy this
-repository's TPC all-off EFI, or install the NVUU RC6 EFI separately with
-`tpc_unlock=all-off` and `quadro=false`. Patch 11 accepts both handoffs.
+Then either use `sudo bash ./install-gen3.sh --tpc` on a single-GPU host to
+build and deploy this repository's TPC all-off EFI, or install the NVUU RC6
+EFI separately with `tpc_unlock=all-off` and `quadro=false`; on a multi-GPU
+host NVUU is required for TPC on every card. Patch 11 accepts both handoffs.
 Place the TPC EFI entry first in `BootOrder` and keep the repository's
 `50HX Unlock` entry second as the fallback. Entry numbers vary by host. The
 test host used Boot0005 for NVUU and Boot0004 for `50HX Unlock`. A cold boot is

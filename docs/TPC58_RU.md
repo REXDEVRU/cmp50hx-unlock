@@ -156,6 +156,57 @@ chainload-pre: StartImage (disk) \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
   `[PASS] TPC reverse shadow: active_tpcs=29 active_sms=58`,
   `VERDICT [turing]: UNLOCKED`.
 
+## Хосты с несколькими GPU
+
+EFI этого репозитория `50HXUNLK_TPC58.EFI` выполняет одну V67-транзакцию
+Booter и применяет TPC только к **первой найденной CMP 50HX за загрузку**.
+На хосте с несколькими GPU остальные карты сохраняют стоковое число SM и
+проходят обычный stockflow-handoff драйвера. Проверяй блоки `[tpcall]
+RESULT` в `50hx_log.txt` и CUDA `multiProcessorCount` для каждого устройства;
+один успешный `[tpcall]` не означает, что TPC включён на всех картах.
+
+Чтобы включить TPC на всех картах, используй [nv-uefi-unlocker
+(NVUU)](https://github.com/physicsdolphin/nv-uefi-unlocker) `v2.3.0-rc6`: он
+обрабатывает все обнаруженные CMP 50HX за одну загрузку. Именно этот
+загрузчик использован в трёхкарточной проверке TPC + Gen3 выше. Патченный
+стек `610.43.03` с патчем 11 (`cmp50_preunlocked_handoff=1`) принимает его
+handoff с открытыми гейтами. Собери раскладку TU10x с 12-записным golden
+`all-gates` (он нужен для TPC):
+
+```bash
+# Из распакованного релиза nv-uefi-unlocker v2.3.0-rc6
+# (сначала проверь релиз и его SHA256SUMS):
+bash make-usbroot.sh --family tu10x --tu10x-payload all-gates \
+  --auto-run 5 --quiet --chain-target ubuntu --out usbroot
+
+# tx.ini создаёт make-usbroot; добавь multi-GPU TPC:
+printf '\r\ntpc_unlock = all-off\r\nquadro = false\r\n' >> usbroot/tx.ini
+```
+
+`make-usbroot.sh` скачивает архив `NVIDIA-kernel-module-source` с
+закреплённым хешем и умеет брать установленную на целевом хосте прошивку GSP
+через `--utils-source local`. Пресет `--chain-target ubuntu` фиксирует
+`\EFI\ubuntu\shimx64.efi`; для другого дистрибутива укажи свой путь к
+загрузчику ОС. Скопируй файлы NVUU из корня раскладки в корень ESP, а его
+`BOOTX64.EFI` положи по отдельному пути, например
+`\EFI\50HX\50HXUNLK-NVUU.EFI` (не перезаписывай канонический
+`50HXUNLK.EFI` репозитория). Добавь EFI-запись для бинарника NVUU и поставь
+её первой в `BootOrder`; штатный Gen3 EFI оставь как fallback. Нужна
+холодная загрузка.
+
+В трёхкарточной проверке с такой конфигурацией NVUU записал три результата
+`TPC-EDIT: RESULT OK` (56 → 62, 56 → 66 и 56 → 60 SM), все три линка с
+патченным драйвером поднялись на Gen3 x16, а 15-секундный CUDA-стресс с
+проверкой целочисленного результата прошёл на каждом устройстве без Xid.
+Значения выше 60 SM остаются экспериментальными; проверяй топологию хоста
+через `diag-unlock.py`, `nvidia-smi` и compute-стресс перед постоянным
+использованием.
+
+Теперь `install-gen3.sh --tpc` не разворачивает single-GPU EFI
+репозитория, если обнаружено больше одной CMP 50HX. Для Linux-стека
+используй `--no-efi` и установи NVUU отдельно; `--allow-single-gpu-tpc` —
+только явный override для намеренного теста single-GPU EFI на таком хосте.
+
 ## Откат и ограничения
 
 - **Один GPU за загрузку EFI:** текущий EFI обнаруживает и применяет
@@ -163,7 +214,8 @@ chainload-pre: StartImage (disk) \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
   На хосте с несколькими GPU TPC-состояние получает только эта карта;
   проверяй число блоков `[tpcall]` в `50hx_log.txt` и CUDA
   `multiProcessorCount` для каждого устройства. Применение TPC к нескольким
-  картам за одну загрузку в этом EFI не реализовано.
+  картам за одну загрузку в этом EFI не реализовано; используй NVUU RC6,
+  как описано в разделе [Хосты с несколькими GPU](#хосты-с-несколькими-gpu).
 - **Летучесть:** полное обесточивание (~5 с) возвращает 56 SM. Копия
   `50HXUNLK.EFI.bak-pre-tpc58` на ESP возвращает обычный 56-SM анлок.
 - **S3 несовместим** с обновлённой топологией TPC (драйвер помнит 58 SM, а

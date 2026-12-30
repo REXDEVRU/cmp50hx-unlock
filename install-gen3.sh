@@ -18,6 +18,7 @@ set -Eeuo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tpc=0
+allow_single_gpu_tpc=0
 no_efi=0
 efi_only=0
 fb_20g=0
@@ -33,8 +34,15 @@ Options:
                  (50HXUNLK_TPC58.EFI) instead of the standard EFI.
                  Cold boot is required. Values above 60 SM per card are
                  experimental upstream; verify the read-only TPC map first.
-                 The current EFI applies TPC to the first detected CMP 50HX
-                 per boot; on multi-GPU hosts verify each device separately.
+                 This EFI applies TPC to the first detected CMP 50HX per
+                 boot. On a multi-GPU host use NVUU RC6 with
+                 tpc_unlock = all-off and quadro = false so every card is
+                 unlocked; see docs/TPC58.md#multi-gpu-hosts. With --no-efi
+                 you can stage a multi-GPU loader separately.
+  --allow-single-gpu-tpc
+                 with --tpc on a host with more than one CMP 50HX, deploy
+                 the repository's single-GPU EFI anyway (not recommended;
+                 use NVUU RC6 to unlock every card).
   --no-efi       install only the Linux modules and userspace stack;
                  do not build or deploy an EFI payload.
   --efi-only     build and deploy only the EFI payload; skip install.sh.
@@ -74,6 +82,7 @@ run() {
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --tpc) tpc=1; shift ;;
+        --allow-single-gpu-tpc) allow_single_gpu_tpc=1; shift ;;
         --no-efi) no_efi=1; shift ;;
         --efi-only) efi_only=1; shift ;;
         --fb-20g) fb_20g=1; shift ;;
@@ -91,6 +100,9 @@ if (( no_efi == 1 && efi_only == 1 )); then
 fi
 if (( no_efi == 1 && tpc == 1 )); then
     die "--tpc requires EFI deployment; remove --no-efi"
+fi
+if (( allow_single_gpu_tpc == 1 && tpc == 0 )); then
+    die "--allow-single-gpu-tpc requires --tpc"
 fi
 if (( no_efi == 1 && fb_20g == 1 )); then
     die "--fb-20g requires EFI deployment; remove --no-efi"
@@ -143,7 +155,10 @@ if (( no_efi == 0 )); then
     if (( tpc == 1 )); then
         tpc_gpu_count="$(lspci -Dnnd 10de:1e09 2>/dev/null | wc -l || true)"
         if (( tpc_gpu_count > 1 )); then
-            log "WARNING: the current TPC EFI applies TPC to the first detected CMP 50HX only (found ${tpc_gpu_count} cards); verify per-device SM counts after boot"
+            if (( allow_single_gpu_tpc == 0 )); then
+                die "this repository's TPC EFI applies TPC only to the first detected CMP 50HX (found ${tpc_gpu_count} cards). On a multi-GPU host use NVUU RC6 with tpc_unlock = all-off and quadro = false (docs/TPC58.md#multi-gpu-hosts); pass --allow-single-gpu-tpc to deploy the single-GPU EFI anyway"
+            fi
+            log "WARNING: deploying the repository's single-GPU TPC EFI on ${tpc_gpu_count} cards because --allow-single-gpu-tpc was given"
         fi
         log "reading current TPC fuse/OPT map (read-only BAR0)"
         python3 "$repo_root/linux-gen3/cmp50hx-tpc-diag.py"

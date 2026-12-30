@@ -119,8 +119,10 @@ Then install/switch the TPC EFI with `sudo bash ./install-gen3.sh --tpc`.
 The repository's `50HXUNLK_TPC58.EFI` and the external NVUU RC6 handoff are
 both accepted by patch 11. A cold boot is required. Values above 60 SM per
 card are experimental upstream and need validation. The current EFI applies
-TPC to the first detected CMP 50HX per boot; on multi-GPU hosts verify each
-card separately (CUDA `multiProcessorCount` and `[tpcall]` log blocks).
+TPC to the first detected CMP 50HX per boot; on a multi-GPU host use NVUU RC6
+with `tpc_unlock = all-off` and `quadro = false` so every card receives TPC
+(see [Multi-GPU hosts](docs/TPC58.md#multi-gpu-hosts)), and verify CUDA
+`multiProcessorCount` on each device.
 
 ## UEFI compute unlock (working, no kernel patches needed)
 
