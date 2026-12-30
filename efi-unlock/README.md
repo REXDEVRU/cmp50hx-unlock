@@ -64,7 +64,7 @@ INT32, and memory bandwidth are not clamped).
 | PCIe Gen2 x4 | no — OS-side only (issue #25) | patch 04 / OS-side tooling |
 | PCIe Gen3 gates + fuse trio | **yes** — payload opens DEBUGCTRL_PLM/XP3G and the EFI clears the Gen3-disable fuse shadows pre-OS (`[gen3gates]`/`[gen3fuse]` log lines; opt out with the `nogen3` load option) | also in patch 01 |
 | Display-output probe (experimental) | opt-in only: `build.sh --display` (snapshot-only default) / `--display-write` (attempt default) embed the 6-gate display payload; load options `dispsnap` (read-only) / `dispprobe` (shadow clear + PDISP pulse + DispPLL/UPHY replay, fully restored on failure). PDISP revival is hardware-proven; see [`../docs/research/CMP50_DISPLAY_UNLOCK.md`](../docs/research/CMP50_DISPLAY_UNLOCK.md) | no |
-| +2 SM / 58 SM (TPC floorsweep, opt-in) | `build.sh --tpc58` embeds the same 6-gate payload and runs `u40x_tpc58_apply()` to adaptively find and clear one healthy `[OFF]` TPC across all 6 GPCs (56→58 SM / 3584→3712 CUDA / 224→232 TMU); strict preflight, readback, restore on failure; `[DEF]` TPCs never touched. Verified on two different cards (`GPC0.TPC0` and `GPC1.TPC0`). See [`../docs/TPC58.md`](../docs/TPC58.md) | no |
+| TPC `all-off` / 58–60 SM (opt-in) | `build.sh --tpc58` embeds the same 6-gate payload and runs `u40x_tpc58_apply()` to clear **all** healthy `[OFF]` TPCs across all 6 GPCs (56→58 SM on card A, 56→60 SM / 3840 CUDA / 240 TMU on card B); strict preflight, per-bit readback, restore-on-failure; `[DEF]` TPCs never touched. See [`../docs/TPC58.md`](../docs/TPC58.md) | no |
 | Idle-power governor | no | separate tools |
 
 ### `--tpc58` build notes
@@ -76,11 +76,13 @@ never writes `FUSE_WDATA`/`CMD_WRITE`. `-DTPC58_DISK_LOAD` calls
 `BS->LoadImage` on `g_bmDp` with a NULL buffer (bootmgfw loaded from disk
 exactly as firmware's `{bootmgr}` entry does), avoiding both the BIOS
 chainload error from `EFI_NOT_FOUND` and the RAM-load `{Bad Image}` error.
-Expected ESP log lines (card B; card A logs `target=GPC0.TPC0`):
+Expected ESP log lines (card B; card A logs `edits=1 ... active_sms=58`):
 
 ```text
-[tpc58] PASS (56->58 SM) target=GPC1.TPC0 opt=00000001->00000000 status=00000000 wdata=00000000
-[tpc58] gates closed fs=ffffffef wdata=00000000
+[tpcall] ON GPC1.TPC0 opt=00000001->00000000 status=00000000 wdata=00000000
+[tpcall] ON GPC2.TPC0 opt=00000001->00000000 status=00000000 wdata=00000000
+[tpcall] RESULT PASS edits=2 active_tpcs=30/36 active_sms=60 wdata=00000000
+[tpcall] gates closed fs=ffffffef wdata=00000000
 chainload-pre: LoadImage from disk \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
 chainload-pre: StartImage (disk) \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
 ```

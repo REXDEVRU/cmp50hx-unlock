@@ -29,10 +29,12 @@ reuses the 6-gate display payload and clears only `GPC0.TPC0` bit 0 of
 `active=29/36`, `TOPO CHECK consistent`, `VERDICT [turing]: UNLOCKED`.
 A **second** 20 GiB `10de:1e09 / 10de:1554` card had a different cut map
 (GPC0 fully `[DEF]`, healthy `[OFF]` at `GPC1.TPC0` and `GPC2.TPC0`), so
-the EFI was made adaptive: it scans the six per-GPC OPT/CTRL/STATUS/DEF/CP
-shadow pairs and clears the first healthy `[OFF]` bit. Verified live:
-`[tpc58] PASS (56->58 SM) target=GPC1.TPC0 opt=00000001->00000000
-status=00000000`, CUDA 58 SM, `GR_UNIT_TPC=29`, `TOPO CHECK consistent`.
+the EFI was made adaptive and extended to full `all-off`: it scans the six
+per-GPC OPT/CTRL/STATUS/DEF/CP shadow pairs and clears **every** healthy
+`[OFF]` bit with per-bit readback + restore. Verified live on card B:
+`[tpcall] RESULT PASS edits=2 active_tpcs=30/36 active_sms=60`, CUDA **60 SM**,
+`GR_UNIT_TPC=30`, `active=30/36`, `TOPO CHECK consistent`; card A gives
+58 SM (`edits=1`).
 
 `-DTPC58_FIRMWARE_HANDOFF` (return `EFI_NOT_FOUND` to BDS) avoided the
 `BL_LOG_ERROR_BM_FE_BOOTAPP_LD {Bad Image}` error but produced a BIOS

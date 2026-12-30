@@ -2,16 +2,16 @@
 
 [Русская версия](TPC58_RU.md)
 
-An **opt-in** pre-OS UEFI build that recovers one healthy fuse/OPT-disabled
-TPC (`[OFF]`, not `[DEF]`) on the CMP 50HX (TU102, `10de:1e09`), raising the
-active configuration from **28/36 TPC = 56 SM (3584 CUDA)** to
-**29/36 TPC = 58 SM (3712 CUDA)**. No kernel patches, no VBIOS/SPI flash,
-no eFuse programming — the volatile fuse-shadow override is replayed by the
-ESP EFI on every boot.
+An **opt-in** pre-OS UEFI build that recovers **all healthy fuse/OPT-disabled
+TPCs** (`[OFF]`, never `[DEF]`) on the CMP 50HX (TU102, `10de:1e09`) — the
+same `tpc_unlock=all-off` policy as `physicsdolphin/nv-uefi-unlocker` RC6.
+No kernel patches, no VBIOS/SPI flash, no eFuse programming — the volatile
+fuse-shadow overrides are replayed by the ESP EFI on every boot.
 
-Hardware-verified on 2026-12-30 on a 20 GiB CMP 50HX 20 GB
+Hardware-verified on 2026-12-30 on two 20 GiB CMP 50HX cards
 (`10de:1e09 / 10de:1554`, VBIOS `90.02.60.00.1a`, `PMC_BOOT_0=0x162000a1`,
-Windows 10 21H2, driver 616.92 / GSP 615.71.08, WSL2).
+Windows 10 21H2, driver 616.92 / GSP 615.71.08, WSL2): card A gives
+**58 SM**, card B gives **60 SM (30/36 TPC, 3840 CUDA)**.
 
 ## Why it is per-card
 
@@ -52,11 +52,13 @@ For comparison, the `ArseniiGoPro10/cmp50hx-display-unlock` HS56 sample had
 a clean `[OFF]` at `GPC2.TPC5` (+2 SM) and a DXR-defective `GPC5.TPC1`, so
 its target address is **not** valid on every 50HX.
 
-The `--tpc58` build is therefore **adaptive**: `u40x_tpc58_apply()` scans
-`g = 0..5` for the lowest healthy `[OFF]` bit
+The `--tpc58` build is **adaptive `all-off`**: `u40x_tpc58_apply()` scans
+`g = 0..5` for every healthy `[OFF]` bit
 (`mask = OPT & ~(DEFECTIVE | DISABLE_CP) & 0x3F`, `STATUS == OPT`, `CTRL == 0`)
-and clears exactly that one bit. Card A resolves to `GPC0.TPC0`, card B to
-`GPC1.TPC0`; cards with no healthy `[OFF]` TPC log `NO-GO` with zero writes.
+and clears them one bit at a time, each with readback and restore-on-failure
+(stopping edits on the first mismatch). Card A recovers 1 TPC → **58 SM**;
+card B recovers `GPC1.TPC0` + `GPC2.TPC0` → **60 SM**. Cards with no healthy
+`[OFF]` TPC log `NO-GO` with zero writes.
 
 ## Prerequisites and preflight
 
@@ -99,10 +101,10 @@ plus `-DTPC58_DEFAULT -DTPC58_DISK_LOAD`:
 - `u40x_tpc58_apply()` runs after `u40x_gen3_fuse_clear()` (which leaves
   `EN_SW_OVERRIDE=1`). It requires global preflight
   (`FLOORSWEEP_PLM=0xFFFFFFFF`, `EN_SW_OVERRIDE=1`, `FUSE_WDATA=0`), then
-  scans all six GPCs for the first healthy `[OFF]` TPC, clears **only that
-  one OPT bit**, verifies `STATUS` + `CTRL` + `FUSE_WDATA` readback, and
-  restores the original on failure. All four gates are closed on every exit
-  path. `CMD_WRITE` is never issued.
+  scans all six GPCs and clears **every healthy `[OFF]` OPT bit**, verifying
+  `STATUS` + `CTRL` + `FUSE_WDATA` after each bit; on a mismatch it restores
+  that bit, stops further edits and logs `PARTIAL_FAIL`. All four gates are
+  closed on every exit path. `CMD_WRITE` is never issued.
 - `-DTPC58_DISK_LOAD` makes `chainload_preloaded()` call
   `BS->LoadImage(..., g_bmDp, NULL, 0, ...)` (bootmgfw loaded **from disk**
   via its real ESP file device path) and `StartImage`. This boots Windows
@@ -128,16 +130,20 @@ Reboot once.
 ESP `\50hx_log.txt`:
 
 ```text
-[tpc58] pre fs=ffffffff en=00000001 wdata=00000000
-[tpc58] GPC0 opt=0000003f status=0000003f ctrl=00000000 def=0000003f cp=0000003f
-[tpc58] GPC1 opt=00000001 status=00000001 ctrl=00000000 def=00000000 cp=00000000
-[tpc58] PASS (56->58 SM) target=GPC1.TPC0 opt=00000001->00000000 status=00000000 wdata=00000000
-[tpc58] gates closed fs=ffffffef wdata=00000000
+[tpcall] pre fs=ffffffff en=00000001 wdata=00000000
+[tpcall] GPC0 opt=0000003f status=0000003f ctrl=00000000 def=0000003f cp=0000003f
+[tpcall] ON GPC1.TPC0 opt=00000001->00000000 status=00000000 wdata=00000000
+[tpcall] ON GPC2.TPC0 opt=00000001->00000000 status=00000000 wdata=00000000
+[tpcall] RESULT PASS edits=2 active_tpcs=30/36 active_sms=60 wdata=00000000
+[tpcall] gates closed fs=ffffffef wdata=00000000
 chainload-pre: LoadImage from disk \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
 chainload-pre: StartImage (disk) \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
 ```
 
-(On card A the same build logs `target=GPC0.TPC0 opt=00000005->00000004`.)
+`ssdiag` on that card: `GR_UNIT_TPC sum=30`, `active=30/36`, `TOPO CHECK
+consistent`, `[PASS] active_tpcs=30 active_sms=60`, `VERDICT [turing]:
+UNLOCKED`; CUDA `MULTIPROCESSOR_COUNT=60`. On card A the same build logs
+`edits=1 active_tpcs=29/36 active_sms=58`.
 
 In the OS:
 
@@ -161,12 +167,13 @@ In the OS:
   cold boot.
 - Do not retry in the same session after a STOP / unverified FLR; power off
   first.
-- This build is **single-TPC per boot** (one healthy `[OFF]` TPC = +2 SM),
-  but the target is selected adaptively across all six GPCs, so it works on
-  both verified cards without recompilation. Card A has three more healthy
-  `[OFF]` TPCs (`GPC0.TPC2`, `GPC1.TPC0`, `GPC4.TPC0`) and card B one more
-  (`GPC2.TPC0`); additional +2 SM steps would need repeated boot cycles
-  (or an opt-in higher target count) with `ssdiag` verification each time.
+- This build clears **all healthy `[OFF]` TPCs** in one boot, adaptively
+  across all six GPCs, so it works on both verified cards without
+  recompilation (58 SM on card A, 60 SM on card B). Card A's four healthy
+  `[OFF]` TPCs would theoretically allow 64 SM, but the highest
+  independently verified CMP 50HX result is 60 SM (`xrip` / NVUU RC6) —
+  treat anything above 60 as experimental and validate with `ssdiag` and a
+  compute stress test.
 - **Whole-GPC** topology refresh is *not* implemented here: `GR_TOPO` /
   `RING_ENUM_GPC` are reset/DevInit-latched and require the two-pass PCIe
   FLR path (see `physicsdolphin/nv-uefi-unlocker` v2.3.0-rc7, issue #415,

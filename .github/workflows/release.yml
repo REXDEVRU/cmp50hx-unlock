@@ -290,21 +290,20 @@ jobs:
             over the locked stock driver, zero Xid; A/B matrix:
             efi-unlock/runs/20260910-ab-stock-vs-efi.md).
 
-            **New in v1.4.0 — opt-in +2 SM (56 → 58) TPC floorsweep unlock.**
+            **New in v1.4.0 — opt-in TPC `all-off` unlock (58 / 60 SM).**
             `50HXUNLK_TPC58.EFI` is shipped as a separate release asset
             (NOT inside the default one-click bundles). It reuses the 6-gate
             signed-Booter payload to open `FLOORSWEEP_PLM 0x210DC`, then
-            adaptively scans all six GPCs and clears **one healthy `[OFF]`
-            TPC** (no `[DEF]` TPC ever touched) with strict preflight,
-            readback, restore-on-failure, and `bootmgfw` loaded from disk
-            by ESP file device path (no BIOS chainload error, no `{Bad
-            Image}`). Hardware-verified on **two** 20 GiB `10de:1e09 /
-            10de:1554` cards (targets `GPC0.TPC0` and `GPC1.TPC0`):
-            CUDA 56 → **58 SM**, GPU-Z 3584 → **3712 Unfused** / 224 →
-            **232 TMU** / 358.4 GTexture/s, `ssdiag` `GR_UNIT_TPC=29`,
-            `active=29/36`, `TOPO CHECK consistent`, `VERDICT [turing]:
-            UNLOCKED`. See `docs/TPC58.md` / `docs/TPC58_RU.md` for the
-            per-GPC register map, deployment and rollback.
+            adaptively scans all six GPCs and clears **all healthy `[OFF]`
+            TPCs** (no `[DEF]` TPC ever touched) with strict preflight,
+            per-bit readback, restore-on-failure, and the OS loader loaded
+            from disk by ESP file device path (no BIOS chainload error, no
+            `{Bad Image}`). Hardware-verified on **two** 20 GiB `10de:1e09 /
+            10de:1554` cards: **58 SM** (card A) and **60 SM / 30/36 TPC**
+            (card B), `ssdiag` `GR_UNIT_TPC=29/30`, `TOPO CHECK consistent`,
+            `VERDICT [turing]: UNLOCKED`. See `docs/TPC58.md` /
+            `docs/TPC58_RU.md` for the per-GPC register map, deployment and
+            rollback.
 
             **From v1.3.0 — PCIe Gen3 on Linux: done and hardware-verified.**
             The Linux `.run` installs the full stack in one go (EFI

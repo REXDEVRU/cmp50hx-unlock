@@ -4886,22 +4886,21 @@ restore:
     u40x_display_close_gates();
 }
 
-/* ===== Adaptive +2 SM (56 -> 58) TPC unlock (opt-in --tpc58 build) =====
- * Scans all 6 TU102 GPCs for the lowest healthy [OFF] TPC — OPT bit set,
- * DEFECTIVE=0, DISABLE_CP=0, CTRL=0, STATUS==OPT — and clears exactly one
- * such bit (one TPC = 2 SM) with readback + restore on failure. The fuse
- * cut map is per-card: card A has GPC0.TPC0 [OFF] while card B has all of
- * GPC0 [DEF] and healthy [OFF] at GPC1.TPC0 / GPC2.TPC0. A [DEF] TPC is
- * never touched (opening one gives CUDA_ERROR_ILLEGAL_ADDRESS / Xid 31 /
- * PRI deadlock 0xbadf2025).
+/* ===== Adaptive TPC all-off unlock (opt-in --tpc58 build) =====
+ * Scans all 6 TU102 GPCs and clears EVERY healthy [OFF] TPC — OPT bit set,
+ * DEFECTIVE=0, DISABLE_CP=0, CTRL=0, STATUS==OPT — one bit at a time with
+ * readback + restore of that bit on any failure. One TPC = 2 SM; typical
+ * CMP 50HX results are 58..60 SM, up to 64 SM on cards with four healthy
+ * [OFF] TPCs. A [DEF] TPC is NEVER touched (opening one gives
+ * CUDA_ERROR_ILLEGAL_ADDRESS / Xid 31 / PRI deadlock 0xbadf2025).
  *
  * Global preconditions (zero writes on any mismatch):
  *   FLOORSWEEP_PLM 0x210DC = 0xFFFFFFFF (opened by the display-gates payload)
  *   EN_SW_OVERRIDE 0x21040 = 1, FUSE_WDATA 0x2100C = 0
  *
  * Volatile only: FUSE_WDATA stays 0 and CMD_WRITE is never issued (no OTP,
- * no SPI/VBIOS write). Method refs: physicsdolphin/nv-uefi-unlocker rc5-rc7,
- * ArseniiGoPro10 HS56 TPC experiments, ssdiag 0.9.14 TU102 fuse map. */
+ * no SPI/VBIOS write). Method refs: physicsdolphin/nv-uefi-unlocker rc5-rc7
+ * (tpc_unlock=all-off), ArseniiGoPro10 HS56, ssdiag 0.9.14 TU102 fuse map. */
 static void
 u40x_tpc58_apply(void)
 {
@@ -4917,23 +4916,23 @@ u40x_tpc58_apply(void)
                                          0x215A0, 0x214C4, 0x214CC};
     UINT32 fs = mmio_read32(0x210DC);
     UINT32 en = mmio_read32(0x21040);
-    UINT32 g, t, mask, bit, opt, target;
-    BOOLEAN found = FALSE;
+    UINT32 g, t, mask, bit, opt, target, edits = 0, active = 0, ok;
+    BOOLEAN fail = FALSE;
 
-    Print(L"[tpc58] pre fs=%08x en=%08x wdata=%08x\n",
+    Print(L"[tpcall] pre fs=%08x en=%08x wdata=%08x\n",
           fs, en, mmio_read32(0x2100C));
     if (fs != 0xFFFFFFFFUL || en != 1 || mmio_read32(0x2100C) != 0) {
-        Print(L"[tpc58] RESULT NO-GO (gate/en/wdata preflight, zero writes)\n");
+        Print(L"[tpcall] RESULT NO-GO (gate/en/wdata preflight, zero writes)\n");
         goto close;
     }
 
-    for (g = 0; g < 6 && !found; g++) {
+    for (g = 0; g < 6 && !fail; g++) {
         UINT32 status = mmio_read32(status_reg[g]);
         UINT32 ctrl   = mmio_read32(ctrl_reg[g]);
         UINT32 def    = mmio_read32(def_reg[g]);
         UINT32 cp     = mmio_read32(cp_reg[g]);
         opt = mmio_read32(opt_reg[g]);
-        Print(L"[tpc58] GPC%u opt=%08x status=%08x ctrl=%08x def=%08x "
+        Print(L"[tpcall] GPC%u opt=%08x status=%08x ctrl=%08x def=%08x "
               L"cp=%08x\n", g, opt, status, ctrl, def, cp);
         if (u40x_fuse_poisoned(opt) || u40x_fuse_poisoned(status) ||
             u40x_fuse_poisoned(def) || u40x_fuse_poisoned(cp) ||
@@ -4941,40 +4940,52 @@ u40x_tpc58_apply(void)
             continue;
         /* Only bits that are OPT-disabled AND not factory-defective/CP. */
         mask = opt & ~(def | cp) & 0x3FUL;
-        if (!mask) continue;
-        for (t = 0; t < 6; t++) {
+        for (t = 0; t < 6 && !fail; t++) {
             bit = 1UL << t;
             if (!(mask & bit)) continue;
             target = opt & ~bit;
             mmio_write32(opt_reg[g], target);
             uefi_call_wrapper(BS->Stall, 1, 1000);
-            found = (mmio_read32(opt_reg[g]) == target) &&
-                    (mmio_read32(status_reg[g]) == target) &&
-                    (mmio_read32(ctrl_reg[g]) == 0) &&
-                    (mmio_read32(0x2100C) == 0);
-            Print(L"[tpc58] %s target=GPC%u.TPC%u opt=%08x->%08x "
-                  L"status=%08x wdata=%08x\n",
-                  found ? L"PASS (56->58 SM)" : L"VERIFY_FAIL",
+            ok = (mmio_read32(opt_reg[g]) == target) &&
+                 (mmio_read32(status_reg[g]) == target) &&
+                 (mmio_read32(ctrl_reg[g]) == 0) &&
+                 (mmio_read32(0x2100C) == 0);
+            Print(L"[tpcall] %s GPC%u.TPC%u opt=%08x->%08x status=%08x "
+                  L"wdata=%08x\n",
+                  ok ? L"ON" : L"VERIFY_FAIL",
                   g, t, opt, target, mmio_read32(status_reg[g]),
                   mmio_read32(0x2100C));
-            if (!found) {
+            if (ok) {
+                opt = target;
+                edits++;
+            } else {
                 mmio_write32(opt_reg[g], opt);
                 uefi_call_wrapper(BS->Stall, 1, 1000);
-                Print(L"[tpc58] RESTORED GPC%u opt=%08x status=%08x\n",
-                      g, mmio_read32(opt_reg[g]),
+                Print(L"[tpcall] RESTORED GPC%u opt=%08x status=%08x "
+                      L"- stopping edits\n", g,
+                      mmio_read32(opt_reg[g]),
                       mmio_read32(status_reg[g]));
+                fail = TRUE;
             }
-            break; /* one TPC (+2 SM) per boot, verify before any further edit */
         }
     }
-    if (!found)
-        Print(L"[tpc58] RESULT NO-GO (no healthy [OFF] TPC, zero writes)\n");
+    /* Count disabled bits across the six 6-bit STATUS_OPT_TPC_GPC fields
+     * (GPC0 may be fully DEF = 0x3F, so never do `6 - status` in UINT32). */
+    active = 36;
+    for (g = 0; g < 6; g++) {
+        UINT32 s = mmio_read32(status_reg[g]) & 0x3FUL;
+        while (s) { active--; s &= s - 1; }
+    }
+    Print(L"[tpcall] RESULT %s edits=%u active_tpcs=%u/36 active_sms=%u "
+          L"wdata=%08x\n",
+          (edits > 0 && !fail) ? L"PASS" : (fail ? L"PARTIAL_FAIL" : L"NO-GO"),
+          edits, active, active * 2, mmio_read32(0x2100C));
 close:
     mmio_write32(0x210DC, 0xFFFFFF8FUL); /* FLOORSWEEP_PLM */
     mmio_write32(0x0E5C4, 0xFFFFFFCFUL); /* PMGR_E5C4_PLM */
     mmio_write32(0x0E2B0, 0xFFFFFFCCUL); /* PMGR_E2B0_PLM */
     mmio_write32(0x0E2B4, 0xFFFFFFCFUL); /* PMGR_E2B4_PLM */
-    Print(L"[tpc58] gates closed fs=%08x wdata=%08x\n",
+    Print(L"[tpcall] gates closed fs=%08x wdata=%08x\n",
           mmio_read32(0x210DC), mmio_read32(0x2100C));
 }
 

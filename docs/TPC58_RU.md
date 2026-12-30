@@ -2,17 +2,17 @@
 
 [English version](TPC58.md)
 
-Опциональная (**opt-in**) pre-OS UEFI-сборка, восстанавливающая один
-здоровый TPC, отключённый по OPT/фьюзу (`[OFF]`, не `[DEF]`), на CMP 50HX
-(TU102, `10de:1e09`). Активная конфигурация растёт с **28/36 TPC = 56 SM
-(3584 CUDA)** до **29/36 TPC = 58 SM (3712 CUDA)**. Без патчей ядра, без
-прошивки VBIOS/SPI, без программирования eFuse: летучее переопределение
-теней фьюзов воспроизводится EFI с ESP при каждой загрузке.
+Опциональная (**opt-in**) pre-OS UEFI-сборка, восстанавливающая **все
+здоровые TPC**, отключённые по OPT/фьюзу (`[OFF]`, никогда не `[DEF]`), на
+CMP 50HX (TU102, `10de:1e09`) — та же политика `tpc_unlock=all-off`, что в
+`physicsdolphin/nv-uefi-unlocker` RC6. Без патчей ядра, без прошивки
+VBIOS/SPI, без программирования eFuse: летучие переопределения теней фьюзов
+воспроизводятся EFI с ESP при каждой загрузке.
 
-Проверено на железе 30.12.2026 на CMP 50HX 20 ГБ
+Проверено на железе 30.12.2026 на двух CMP 50HX 20 ГБ
 (`10de:1e09 / 10de:1554`, VBIOS `90.02.60.00.1a`,
 `PMC_BOOT_0=0x162000a1`, Windows 10 21H2, драйвер 616.92 / GSP 615.71.08,
-WSL2).
+WSL2): карта A даёт **58 SM**, карта B — **60 SM (30/36 TPC, 3840 CUDA)**.
 
 ## Почему это покартно
 
@@ -53,11 +53,13 @@ GPC3..GPC5 полностью [ON]                    6 TPC / 12 SM каждый
 чистый `[OFF]` был в `GPC2.TPC5` (+2 SM), а `GPC5.TPC1` давал потери в DXR —
 то есть адреса **не переносятся** на другую карту без чтения матрицы.
 
-Поэтому сборка `--tpc58` **адаптивна**: `u40x_tpc58_apply()` сканирует
-`g = 0..5` и ищет первый здоровый `[OFF]`-бит
-(`mask = OPT & ~(DEFECTIVE | DISABLE_CP) & 0x3F`, `STATUS == OPT`, `CTRL == 0`),
-снимая ровно один бит. На карте A это `GPC0.TPC0`, на карте B —
-`GPC1.TPC0`; если здоровых `[OFF]` нет, пишется `NO-GO` и **ноль записей**.
+Поэтому сборка `--tpc58` **адаптивная `all-off`**: `u40x_tpc58_apply()`
+сканирует `g = 0..5` и снимает **все** здоровые `[OFF]`-биты
+(`mask = OPT & ~(DEFECTIVE | DISABLE_CP) & 0x3F`, `STATUS == OPT`, `CTRL == 0`)
+по одному, с readback и откатом каждого бита (при первом несовпадении
+останавливается). Карта A восстанавливает 1 TPC → **58 SM**, карта B —
+`GPC1.TPC0` + `GPC2.TPC0` → **60 SM**. Если здоровых `[OFF]` нет — `NO-GO`
+и **ноль записей**.
 
 ## Предусловия и проверки
 
@@ -98,10 +100,10 @@ cd efi-unlock
 - `u40x_tpc58_apply()` вызывается после `u40x_gen3_fuse_clear()`
   (оставляет `EN_SW_OVERRIDE=1`). Глобальные предусловия:
   `FLOORSWEEP_PLM=0xFFFFFFFF`, `EN_SW_OVERRIDE=1`, `FUSE_WDATA=0`. Затем
-  сканируются все 6 GPC, находится первый здоровый `[OFF]`-бит, снимается
-  **только он**, проверяются readback `STATUS`/`CTRL`/`FUSE_WDATA`, при ошибке
-  значение восстанавливается. На всех путях гейты закрываются.
-  `CMD_WRITE` не issuing.
+  сканируются все 6 GPC и снимаются **все** здоровые `[OFF]`-биты; после
+  каждого проверяются readback `STATUS`/`CTRL`/`FUSE_WDATA`, при ошибке бит
+  восстанавливается, правки прекращаются и пишется `PARTIAL_FAIL`. На всех
+  путях гейты закрываются. `CMD_WRITE` не issuing.
 - `-DTPC58_DISK_LOAD` заставляет `chainload_preloaded()` вызвать
   `BS->LoadImage(..., g_bmDp, NULL, 0, ...)` — загрузить `bootmgfw.efi`
   **с диска** по настоящему file device path ESP и передать управление через
@@ -127,16 +129,20 @@ Secure Boot выключен (или EFI подписан, а его серти�
 `\50hx_log.txt` на ESP:
 
 ```text
-[tpc58] pre fs=ffffffff en=00000001 wdata=00000000
-[tpc58] GPC0 opt=0000003f status=0000003f ctrl=00000000 def=0000003f cp=0000003f
-[tpc58] GPC1 opt=00000001 status=00000001 ctrl=00000000 def=00000000 cp=00000000
-[tpc58] PASS (56->58 SM) target=GPC1.TPC0 opt=00000001->00000000 status=00000000 wdata=00000000
-[tpc58] gates closed fs=ffffffef wdata=00000000
+[tpcall] pre fs=ffffffff en=00000001 wdata=00000000
+[tpcall] GPC0 opt=0000003f status=0000003f ctrl=00000000 def=0000003f cp=0000003f
+[tpcall] ON GPC1.TPC0 opt=00000001->00000000 status=00000000 wdata=00000000
+[tpcall] ON GPC2.TPC0 opt=00000001->00000000 status=00000000 wdata=00000000
+[tpcall] RESULT PASS edits=2 active_tpcs=30/36 active_sms=60 wdata=00000000
+[tpcall] gates closed fs=ffffffef wdata=00000000
 chainload-pre: LoadImage from disk \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
 chainload-pre: StartImage (disk) \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
 ```
 
-(На карте A та же сборка логирует `target=GPC0.TPC0 opt=00000005->00000004`.)
+`ssdiag` на этой карте: `GR_UNIT_TPC=30`, `active=30/36`,
+`[PASS] active_tpcs=30 active_sms=60`, `VERDICT [turing]: UNLOCKED`; CUDA
+`MULTIPROCESSOR_COUNT=60`. На карте A та же сборка логирует
+`edits=1 active_tpcs=29/36 active_sms=58`.
 
 В ОС:
 
@@ -159,12 +165,12 @@ chainload-pre: StartImage (disk) \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
   S4 или холодную загрузку.
 - После STOP / непроверенного FLR не повторять попытку в той же сессии —
   сначала полное обесточивание.
-- Сборка снимает **один TPC за загрузку** (+2 SM), но выбирает его
-  адаптивно по всем шести GPC, поэтому работает на обеих проверенных картах
-  без пересборки. На карте A осталось ещё 3 здоровых `[OFF]` TPC
-  (`GPC0.TPC2`, `GPC1.TPC0`, `GPC4.TPC0`), на карте B — один (`GPC2.TPC0`);
-  дальнейший рост до 60–64 SM требует повторных циклов загрузки с проверкой
-  `ssdiag` после каждого шага.
+- Сборка снимает **все здоровые `[OFF]` TPC** за одну загрузку адаптивно по
+  всем шести GPC, поэтому работает на обеих проверенных картах без
+  пересборки (58 SM на карте A, 60 SM на карте B). У карты A теоретически
+  4 здоровых `[OFF]` TPC → до 64 SM, но максимальный независимо подтверждённый
+  результат на CMP 50HX — 60 SM (`xrip` / NVUU RC6); всё выше 60 считать
+  экспериментальным и проверять `ssdiag` + compute-стрессом.
 - **Целый GPC** здесь не поднимается: `GR_TOPO` / `RING_ENUM_GPC` фиксируются
   при reset/DevInit и требуют двухпроходного PCIe FLR (см.
   `physicsdolphin/nv-uefi-unlocker` v2.3.0-rc7, issue #415, подтверждено

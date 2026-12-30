@@ -63,27 +63,27 @@ docker runners (the Windows Go tools are cross-compiled with
 
 **Done and hardware-verified (2026-12-30) on two different CMP 50HX cards.**
 A separate opt-in EFI build (`efi-unlock/build.sh --tpc58` →
-`50HXUNLK_TPC58.EFI`, shipped as a release asset from v1.4.0) recovers
-**one healthy `[OFF]` TPC** from the TU102 floorsweep shadows pre-OS, taking
-the card from **28/36 TPC = 56 SM (3584 CUDA / 224 TMU)** to **29/36 TPC =
-58 SM (3712 CUDA / 232 TMU)**. The stock one-click bundles keep the
-standard 56 SM build; `--tpc58` is opt-in because the `[OFF]`/`[DEF]` cut
-map is **per-card** and forcing a `[DEF]` TPC crashes the driver.
+`50HXUNLK_TPC58.EFI`, shipped as a release asset from v1.4.0) applies
+**`tpc_unlock=all-off`** to the TU102 floorsweep shadows pre-OS: every
+healthy `[OFF]` TPC is enabled (never `[DEF]`), taking the cards from
+**56 SM (28/36 TPC, 3584 CUDA)** to **58 SM (card A)** and **60 SM (card B,
+30/36 TPC, 3840 CUDA)**. The stock one-click bundles keep the standard
+56 SM build; this build is opt-in because the `[OFF]`/`[DEF]` cut map is
+**per-card** and forcing a `[DEF]` TPC crashes the driver.
 
 Mechanism: the 6-gate V67 payload (signed Booter ROP) opens
 `FLOORSWEEP_PLM 0x210DC`; `u40x_tpc58_apply()` checks global preflight
-(`EN_SW_OVERRIDE=1`, `FUSE_WDATA=0`), scans all six GPCs for the lowest
-healthy `[OFF]` bit (`DEFECTIVE=0`, `DISABLE_CP=0`, `CTRL=0`, `STATUS=OPT`)
-and clears only that one bit with readback + restore on failure.
+(`EN_SW_OVERRIDE=1`, `FUSE_WDATA=0`), then scans all six GPCs and clears
+every healthy `[OFF]` bit (`DEFECTIVE=0`, `DISABLE_CP=0`, `CTRL=0`,
+`STATUS=OPT`) one at a time with readback + restore-on-failure.
 `FUSE_WDATA`/`CMD_WRITE` are never touched (no OTP, no VBIOS flash).
-`-DTPC58_DISK_LOAD` loads `bootmgfw.efi` from the ESP by file device path
-(firmware's own `{bootmgr}` method), avoiding both the BIOS chainload error
-and the RAM-load `{Bad Image}` error.
+`-DTPC58_DISK_LOAD` loads the OS loader from its ESP file device path
+(firmware's own method), avoiding both the BIOS chainload error and the
+RAM-load `{Bad Image}` error.
 
-Verified on two 20 GiB `10de:1e09 / 10de:1554` cards (targets
-`GPC0.TPC0` and `GPC1.TPC0` respectively): CUDA reports **58 SM**,
-GPU-Z shows `3712 Unfused` / `80 / 232` TMU / `358.4 GTexture/s`, and
-`ssdiag` confirms `GR_UNIT_TPC=29`, `active=29/36`, `TOPO CHECK consistent`,
+Verified on two 20 GiB `10de:1e09 / 10de:1554` cards: CUDA reports
+**58 SM / 60 SM**, `ssdiag` confirms `GR_UNIT_TPC=29/30`,
+`active=29/36 / 30/36`, `TOPO CHECK consistent`,
 `VERDICT [turing]: UNLOCKED`. Full procedure, register map, rollback and
 per-card safety rules: [TPC58 guide](docs/TPC58.md)
 ([Russian](docs/TPC58_RU.md)).
