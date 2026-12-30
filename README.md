@@ -8,8 +8,11 @@ status.
 
 ## One-click install
 
-Grab the latest from [GitHub Releases](../../releases/latest) — one file
-per OS, one command to unlock:
+Grab the latest upstream release from
+[nvlight GitHub Releases](https://github.com/nvlight/cmp50hx-unlock/releases/latest)
+— one file per OS, one command to unlock. In this fork the recommended path is
+the source installer [`install-gen3.sh`](install-gen3.sh) below
+(release bundles may also be built locally with `make release`):
 
 | OS | Download | Install (one command) |
 |---|---|---|
