@@ -84,8 +84,11 @@ RAM-load `{Bad Image}` error.
 Verified on two 20 GiB `10de:1e09 / 10de:1554` cards: CUDA reports
 **58 SM / 60 SM**, `ssdiag` confirms `GR_UNIT_TPC=29/30`,
 `active=29/36 / 30/36`, `TOPO CHECK consistent`,
-`VERDICT [turing]: UNLOCKED`. Full procedure, register map, rollback and
-per-card safety rules: [TPC58 guide](docs/TPC58.md)
+`VERDICT [turing]: UNLOCKED`. On Linux, patch 11
+(`cmp50_preunlocked_handoff=1`) keeps the patched `nvidia.ko` from
+overwriting the pre-OS TPC shadows, and the Gen3 trainer respects per-card
+GPU/upstream `LnkCap` limits (`CAP_LIMIT`). Full procedure, register map,
+rollback and per-card safety rules: [TPC58 guide](docs/TPC58.md)
 ([Russian](docs/TPC58_RU.md)).
 
 ## UEFI compute unlock (working, no kernel patches needed)

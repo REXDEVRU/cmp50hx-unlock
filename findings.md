@@ -39,9 +39,17 @@ per-GPC OPT/CTRL/STATUS/DEF/CP shadow pairs and clears **every** healthy
 `-DTPC58_FIRMWARE_HANDOFF` (return `EFI_NOT_FOUND` to BDS) avoided the
 `BL_LOG_ERROR_BM_FE_BOOTAPP_LD {Bad Image}` error but produced a BIOS
 chainload error popup; replacing it with `-DTPC58_DISK_LOAD`
-(`BS->LoadImage` from `g_bmDp` with NULL buffer, i.e. bootmgfw from disk)
+(`BS->LoadImage` from `g_bmDp` with NULL buffer, i.e. OS loader from disk)
 removed **both** errors (`StartImage (disk) ...`, no Event 158, no popup).
-Full guide: [`docs/TPC58.md`](docs/TPC58.md) /
+
+Ported from `xrip/cmp50hx-unlock`: patch 11
+(`11-cmp50-preunlocked-handoff.patch`, `cmp50_preunlocked_handoff=1`) so the
+patched Linux `nvidia.ko` skips its own stockflow ROP when the external pre-OS
+state is verified — adapted to accept our EFI's FEAT_PLM `0xFFFFFF8F` and
+bit-4-clear `0xFFFFFFEF` PLM readbacks. Also ported commit `70e4b0b6`
+(per-card GPU/upstream `LnkCap` caps, `CAP_LIMIT`, skip redundant downshift,
+`get_device_minor()` from `/proc/driver/nvidia/gpus/<BDF>/information`)
+into `linux-gen3/`. Full guide: [`docs/TPC58.md`](docs/TPC58.md) /
 [`docs/TPC58_RU.md`](docs/TPC58_RU.md).
 
 ## Display output (TU102 CMP 50HX) — software path proven headless

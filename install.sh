@@ -267,7 +267,9 @@ printf 'blacklist nouveau\n' > /etc/modprobe.d/cmp-unlock.conf
 # The two NVreg options let RM accept SET_PCIE_SPEED retrain requests
 # (without them SET(3) returns 0x56 NV_ERR_NOT_SUPPORTED instead of
 # arming the Gen3 target); the staged Gen3 trainer in 6b relies on them.
-printf 'options nvidia cmp50_rebar_size=%s cmp50_pcie_gen3=1 NVreg_EnablePCIeGen3=1 NVreg_RegistryDwords="RMPcieLinkSpeed=0x5"\n' "${rebar_selector}" \
+# cmp50_preunlocked_handoff=1 (patch 11) keeps pre-OS TPC/Gen3 fuse shadows
+# intact by skipping the in-driver stockflow ROP once external state is verified.
+printf 'options nvidia cmp50_rebar_size=%s cmp50_pcie_gen3=1 cmp50_preunlocked_handoff=1 NVreg_EnablePCIeGen3=1 NVreg_RegistryDwords="RMPcieLinkSpeed=0x5"\n' "${rebar_selector}" \
     > /etc/modprobe.d/cmp50hx-unlock.conf
 log "BAR1 selector ${rebar_selector} ($(( 1 << (rebar_selector + 6) )) MiB)"
 depmod -a "${krel}"

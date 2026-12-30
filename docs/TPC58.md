@@ -179,6 +179,21 @@ In the OS:
   FLR path (see `physicsdolphin/nv-uefi-unlocker` v2.3.0-rc7, issue #415,
   proven on TU104 only). SBR is not an FLR substitute.
 
+## Linux: pre-unlocked handoff (patch 11)
+
+On Linux, the patched `nvidia.ko` runs its own stockflow ROP transaction at
+boot, which would overwrite the pre-OS TPC fuse shadows. Patch
+`patches/cmp50hx/11-cmp50-preunlocked-handoff.patch` (ported from
+`xrip/cmp50hx-unlock` `5e93ffe8`, adapted to our EFI's register readbacks)
+adds `cmp50_preunlocked_handoff` (set to `1` by `install.sh`). When the
+external pre-OS state is verified — FEAT_PLM `0xFFFFFFFF` (NVUU RC6) or
+`0xFFFFFF8F` (our EFI postlock), SS0/SS1 full, `EN_SW_OVERRIDE=1`,
+`FUSE_WDATA=0`, `FUSE_CTRL` idle, `DEBUGCTRL_PLM` and `FLOORSWEEP_PLM`
+with bit-4-clear readback accepted (`0xFFFFFFEF`) — the driver logs
+`CMP50_EXTERNAL_PREUNLOCK` and skips its own ROP, preserving the TPC
+overrides. Stock locked cards (`SS0=0`, `EN_SW_OVERRIDE=0`) never match.
+Do not unload/reload the NVIDIA modules after the EFI writes; cold boot.
+
 ## References
 
 - `physicsdolphin/nv-uefi-unlocker` v2.3.0-rc5–rc7 (`docs/cmp-fuse-shadow.md`,

@@ -176,6 +176,21 @@ chainload-pre: StartImage (disk) \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
   `physicsdolphin/nv-uefi-unlocker` v2.3.0-rc7, issue #415, подтверждено
   только на TU104). SBR не заменяет FLR.
 
+## Linux: handoff уже разблокированной карты (патч 11)
+
+В Linux пропатченный `nvidia.ko` при загрузке выполняет собственную
+stockflow ROP-транзакцию, которая перезаписала бы TPC-тени, выставленные
+до ОС. Патч `patches/cmp50hx/11-cmp50-preunlocked-handoff.patch` (порт
+`xrip/cmp50hx-unlock` `5e93ffe8`, адаптирован под чтения нашего EFI)
+добавляет параметр `cmp50_preunlocked_handoff` (`1` выставляет `install.sh`).
+При подтверждённом внешнем pre-OS состоянии — FEAT_PLM `0xFFFFFFFF`
+(NVUU RC6) или `0xFFFFFF8F` (postlock нашего EFI), полные SS0/SS1,
+`EN_SW_OVERRIDE=1`, `FUSE_WDATA=0`, `FUSE_CTRL` idle, `DEBUGCTRL_PLM` и
+`FLOORSWEEP_PLM` с допустимым сбросом бита 4 (`0xFFFFFFEF`) — драйвер
+пишет `CMP50_EXTERNAL_PREUNLOCK` и пропускает свой ROP, сохраняя TPC-правки.
+Стоковая закрытая карта (`SS0=0`, `EN_SW_OVERRIDE=0`) под проверку не подходит.
+Не выгружать/перезагружать модули NVIDIA после записей EFI; холодная загрузка.
+
 ## Ссылки
 
 - `physicsdolphin/nv-uefi-unlocker` v2.3.0-rc5–rc7

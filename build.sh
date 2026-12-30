@@ -75,6 +75,11 @@ case "${card}" in
             08-cmp50-driver-profiling.patch
             09-cmp50-mailbox-high-address.patch
             10-cmp50-early-gen3-retrain.patch
+            # Ported from xrip 5e93ffe8: when the pre-OS TPC/Gen3 EFI state is
+            # verified, skip our stockflow ROP so fuse shadows (and healthy
+            # [OFF] TPC overrides) survive into the OS driver. Off unless
+            # cmp50_preunlocked_handoff=1 is set by install.sh.
+            11-cmp50-preunlocked-handoff.patch
         )
         ;;
     *)
