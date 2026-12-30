@@ -80,7 +80,7 @@ nvidia-smi --query-gpu=pci.device_id,memory.total --format=csv
 | Динамический WPR / GSP | `REFWSEC_STOCK_WPR_PASS`, `INPLACE_STOCK_BOOTER_AFTER_UNLOCK_PASS`, `CMP50_GSP_READY` |
 | VRAM | Четыре карты, по `20480 MiB` |
 | Вычисления | `PASS_CMP50HX_ISSUE_RATE_AND_COUNTS` |
-| CUDA / Tensor | `3584 / 448` |
+| CUDA / Tensor | `3584 / 448` (стоковые 56 SM; opt-in EFI `--tpc58` добавляет +1 здоровый TPC → `3712 / 448`, см. [TPC58_RU.md](TPC58_RU.md)) |
 | ReBAR | PCI Region 1 и NVIDIA BAR1 по `16384 MiB` |
 | Kernel 138 | Этапы RT-count и ReBAR проверены |
 | Kernel 137 Gen2 | Проверено только на эталонном хосте X99 |

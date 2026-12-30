@@ -1,4 +1,4 @@
-Русская версия: [README.RU.md](README.RU.md) · [20 GB guide](docs/20GB.md) · [20 GB guide (RU)](docs/20GB_RU.md) · [Linux Gen3 guide](docs/LINUX-GEN3.md) · [Linux Gen3 guide (RU)](docs/LINUX-GEN3.RU.md)
+Русская версия: [README.RU.md](README.RU.md) · [20 GB guide](docs/20GB.md) · [20 GB guide (RU)](docs/20GB_RU.md) · [Linux Gen3 guide](docs/LINUX-GEN3.md) · [Linux Gen3 guide (RU)](docs/LINUX-GEN3.RU.md) · [+2 SM / 58 SM guide](docs/TPC58.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md)
 
 # CMP 50HX 610.43.03 unlock guide
 
@@ -58,6 +58,32 @@ docker runners (the Windows Go tools are cross-compiled with
 `GOOS=windows`).
 
 
+
+## Optional +2 SM (56 → 58) TPC floorsweep unlock
+
+**Done and hardware-verified (2026-12-30).** A separate opt-in EFI build
+(`efi-unlock/build.sh --tpc58` → `50HXUNLK_TPC58.EFI`, also shipped as a
+release asset from v1.4.0) recovers **one healthy `[OFF]` TPC** from the
+TU102 floorsweep shadows pre-OS, taking the card from **28/36 TPC = 56 SM
+(3584 CUDA / 224 TMU)** to **29/36 TPC = 58 SM (3712 CUDA / 232 TMU)**.
+The stock one-click bundles keep the standard 56 SM build; `--tpc58` is
+opt-in because the `[OFF]`/`[DEF]` cut map is **per-card** and forcing a
+`[DEF]` TPC crashes the driver.
+
+Mechanism: the 6-gate V67 payload (signed Booter ROP) opens
+`FLOORSWEEP_PLM 0x210DC`; `u40x_tpc58_apply()` checks the exact preflight
+(`EN_SW_OVERRIDE=1`, `FUSE_WDATA=0`, `OPT/STATUS/CTRL/DEF/CP` for the target
+TPC) and clears only that one healthy `[OFF]` bit with readback + restore on
+failure. `FUSE_WDATA`/`CMD_WRITE` are never touched (no OTP, no VBIOS
+flash). `-DTPC58_FIRMWARE_HANDOFF` hands off to BDS without a RAM-loaded
+`bootmgfw.efi`, avoiding a Windows Boot Manager `{Bad Image}` error.
+
+Verified on a 20 GiB `10de:1e09 / 10de:1554` card: CUDA reports **58 SM**,
+GPU-Z shows `3712 Unfused` / `80 / 232` TMU / `358.4 GTexture/s`, and
+`ssdiag` confirms `GR_UNIT_TPC=29`, `active=29/36`, `TOPO CHECK consistent`,
+`VERDICT [turing]: UNLOCKED`. Full procedure, register map, rollback and
+per-card safety rules: [TPC58 guide](docs/TPC58.md)
+([Russian](docs/TPC58_RU.md)).
 
 ## UEFI compute unlock (working, no kernel patches needed)
 

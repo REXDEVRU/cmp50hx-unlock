@@ -1,6 +1,6 @@
 # Руководство по разблокировке CMP 50HX 610.43.03
 
-[Инструкция для 20 ГБ](docs/20GB_RU.md) · [English 20 GB guide](docs/20GB.md) · [Linux Gen3 (RU)](docs/LINUX-GEN3.RU.md) · [Linux Gen3 (EN)](docs/LINUX-GEN3.md)
+[Инструкция для 20 ГБ](docs/20GB_RU.md) · [English 20 GB guide](docs/20GB.md) · [Linux Gen3 (RU)](docs/LINUX-GEN3.RU.md) · [Linux Gen3 (EN)](docs/LINUX-GEN3.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [+2 SM / 58 SM (EN)](docs/TPC58.md)
 
 Этот репозиторий собирает и устанавливает патченные открытые модули ядра
 NVIDIA `610.43.03` для CMP 50HX (TU102). В руководстве описаны патчи
@@ -43,6 +43,32 @@ Gen3-способный root-порт в BIOS. Проверено на `8.0 GT/s
 ([English](docs/LINUX-GEN3.md)).
 
 
+
+## Опционально: +2 SM (56 → 58) через floorsweep TPC
+
+**Сделано и проверено на железе 30.12.2026.** Отдельная opt-in сборка EFI
+(`efi-unlock/build.sh --tpc58` → `50HXUNLK_TPC58.EFI`, с v1.4.0 также
+прикладывается к релизу) снимает до ОС **один здоровый `[OFF]` TPC** из
+теней floorsweep TU102: **28/36 TPC = 56 SM (3584 CUDA / 224 TMU)** →
+**29/36 TPC = 58 SM (3712 CUDA / 232 TMU)**. Стандартные архивы одной
+командой оставляют 56 SM; `--tpc58` опционален, потому что карта срезов
+`[OFF]`/`[DEF]` **индивидуальна для каждой карты**, а форсирование `[DEF]`
+роняет драйвер.
+
+Механизм: 6-гейтовый V67-payload через подписанный Booter ROP открывает
+`FLOORSWEEP_PLM 0x210DC`; `u40x_tpc58_apply()` проверяет точные предусловия
+(`EN_SW_OVERRIDE=1`, `FUSE_WDATA=0`, `OPT/STATUS/CTRL/DEF/CP` целевого TPC)
+и снимает только этот один бит с readback и восстановлением при ошибке.
+`FUSE_WDATA`/`CMD_WRITE` не трогаются (ни OTP, ни прошивки VBIOS).
+`-DTPC58_FIRMWARE_HANDOFF` передаёт управление BDS без `bootmgfw.efi` из
+ОЗУ, убирая ошибку `{Bad Image}` в Windows Boot Manager.
+
+Проверено на карте 20 ГБ `10de:1e09 / 10de:1554`: CUDA сообщает **58 SM**,
+GPU-Z — `3712 Unfused` / `80 / 232` TMU / `358.4 GTexture/s`, `ssdiag`
+подтверждает `GR_UNIT_TPC=29`, `active=29/36`, `TOPO CHECK consistent`,
+`VERDICT [turing]: UNLOCKED`. Полная процедура, карта регистров, откат и
+правила безопасности: [руководство TPC58](docs/TPC58_RU.md)
+([English](docs/TPC58.md)).
 
 ## UEFI-разблокировка вычислений (работает, патчи ядра не нужны)
 

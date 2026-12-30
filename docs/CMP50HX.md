@@ -24,6 +24,16 @@ trains the card at PCIe Gen2 x4. A clean package build survived a cold boot,
 passed every live check, and doubled measured host-transfer bandwidth without
 a compute or VRAM-bandwidth regression.
 
+**2026-12-30 addendum — optional +2 SM (56 → 58):** the 56 SM / 3584 CUDA /
+28 TPC figures below are the **stock die geometry** used throughout this
+research record. A separate opt-in pre-OS EFI build
+(`efi-unlock/build.sh --tpc58`) now recovers one healthy `[OFF]` TPC via
+volatile FLOORSWEEP_PLM fuse-shadow override, reaching **29/36 TPC = 58 SM /
+3712 CUDA / 232 TMU** on the validated `10de:1e09 / 10de:1554` board
+(CUDA + `ssdiag` + GPU-Z verified). This does not change the RT/codec
+conclusions above and is per-card (never force `[DEF]` TPCs). See
+[`TPC58.md`](TPC58.md) / [`TPC58_RU.md`](TPC58_RU.md).
+
 ## Target
 
 The target is PCI ID `10de:1e09`, a Turing `TU102` CMP 50HX with 56 SMs and

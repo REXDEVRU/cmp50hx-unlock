@@ -26,6 +26,13 @@ elif [ "${1:-}" = "--display-write" ]; then
     DISPLAY_BUILD=1
     DISPLAY_DEF="-DDISPLAY_PROBE_DEFAULT"
     DISPLAY_OUT=50HXUNLK_DISPLAY_WRITE.EFI
+elif [ "${1:-}" = "--tpc58" ]; then
+    # Minimal +2 SM (56->58) build: display-gates payload (FLOORSWEEP_PLM
+    # open) + single healthy [OFF] TPC (GPC0.TPC0) shadow clear, no display
+    # or PMGR writes. See u40x_tpc58_apply() in unlock50x_v1.c.
+    DISPLAY_BUILD=1
+    DISPLAY_DEF="-DTPC58_DEFAULT -DTPC58_FIRMWARE_HANDOFF"
+    DISPLAY_OUT=50HXUNLK_TPC58.EFI
 fi
 
 EFI_INC="${EFI_INC:-/usr/include/efi}"

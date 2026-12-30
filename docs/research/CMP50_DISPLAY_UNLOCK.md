@@ -9,6 +9,13 @@ Remaining: board population (traces confirmed present, parts DNP —
 see `CMP50_BOARD_POPULATION.md`) and the first lit test with a real
 sink. The probe is opt-in and inert by default.
 
+**2026-12-30 update:** the same 6-gate payload
+(`patch_v67_display_gates.py`, `FLOORSWEEP_PLM 0x210DC` + 3 PMGR gates)
+is reused by the opt-in `efi-unlock/build.sh --tpc58` build for the
++2 SM (56 → 58) TPC floorsweep unlock; that build closes all four gates
+after its single-TPC shadow edit and performs no display/PMGR writes.
+See [`../TPC58.md`](../TPC58.md) / [`../TPC58_RU.md`](../TPC58_RU.md).
+
 Live snapshot/readback evidence from the three test boots this card
 (gates in the display payload read back `0xFFFFFFFF` on TU102; the
 shadow values matched the common-Turing layout exactly before any

@@ -38,10 +38,14 @@ build:linux-efi:
     - cd efi-unlock
     - bash ./build.sh
     - sha256sum 50HXUNLK.EFI | tee 50HXUNLK.EFI.sha256
+    - bash ./build.sh --tpc58
+    - sha256sum 50HXUNLK_TPC58.EFI | tee 50HXUNLK_TPC58.EFI.sha256
   artifacts:
     paths:
       - efi-unlock/50HXUNLK.EFI
       - efi-unlock/50HXUNLK.EFI.sha256
+      - efi-unlock/50HXUNLK_TPC58.EFI
+      - efi-unlock/50HXUNLK_TPC58.EFI.sha256
     expire_in: 1 week
 
 # -------------------------------------------------------------------
@@ -58,6 +62,10 @@ package:linux:
       rm -rf "$STAGE" && mkdir -p "$STAGE/linux"
       cp efi-unlock/50HXUNLK.EFI "$STAGE/"
       cp efi-unlock/50HXUNLK.EFI.sha256 "$STAGE/"
+      cp efi-unlock/50HXUNLK_TPC58.EFI "$STAGE/"
+      cp efi-unlock/50HXUNLK_TPC58.EFI.sha256 "$STAGE/"
+      # also expose as job artifacts for the release job
+      cp efi-unlock/50HXUNLK_TPC58.EFI efi-unlock/50HXUNLK_TPC58.EFI.sha256 "$PWD/"
       cp efi-unlock/install-linux.sh "$STAGE/install.sh"
       cp efi-unlock/README.md "$STAGE/README.md"
       cp install.sh build.sh install-initramfs.sh "$STAGE/linux/"
@@ -91,6 +99,8 @@ package:linux:
       - cmp50hx-unlock-linux.run
       - cmp50hx-unlock-linux.tar.gz
       - cmp50hx-unlock-linux.tar.gz.sha256
+      - 50HXUNLK_TPC58.EFI
+      - 50HXUNLK_TPC58.EFI.sha256
     expire_in: 1 week
 
 # -------------------------------------------------------------------
@@ -145,7 +155,9 @@ release:gitlab:
                cmp50hx-unlock-linux.tar.gz \
                cmp50hx-unlock-linux.tar.gz.sha256 \
                cmp50hx-unlock-windows.zip \
-               cmp50hx-unlock-windows.zip.sha256; do
+               cmp50hx-unlock-windows.zip.sha256 \
+               50HXUNLK_TPC58.EFI \
+               50HXUNLK_TPC58.EFI.sha256; do
         curl --fail --show-error --retry 3 \
              --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
              --upload-file "$f" "${PKG_URL}/$f"
@@ -165,10 +177,16 @@ release:gitlab:
 
       Both ship the same UEFI compute unlock (FP32 31.7x / DP4A 28.4x over
       the locked stock driver, zero Xid; A/B matrix:
-      efi-unlock/runs/20260910-ab-stock-vs-efi.md). Requires UEFI boot with
-      Above 4G Decoding on and Secure Boot off." \
+      efi-unlock/runs/20260910-ab-stock-vs-efi.md).
+
+      New in v1.4.0 — opt-in 50HXUNLK_TPC58.EFI asset (+2 SM, 56 -> 58 via
+      healthy [OFF] TPC floorsweep, per-card; see docs/TPC58.md /
+      docs/TPC58_RU.md). Requires UEFI boot with Above 4G Decoding on and
+      Secure Boot off." \
         --assets-link "{\"name\":\"cmp50hx-unlock-linux.run\",\"url\":\"${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/cmp50hx-unlock/${CI_COMMIT_TAG}/cmp50hx-unlock-linux.run\"}" \
         --assets-link "{\"name\":\"cmp50hx-unlock-linux.tar.gz\",\"url\":\"${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/cmp50hx-unlock/${CI_COMMIT_TAG}/cmp50hx-unlock-linux.tar.gz\"}" \
         --assets-link "{\"name\":\"cmp50hx-unlock-linux.tar.gz.sha256\",\"url\":\"${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/cmp50hx-unlock/${CI_COMMIT_TAG}/cmp50hx-unlock-linux.tar.gz.sha256\"}" \
         --assets-link "{\"name\":\"cmp50hx-unlock-windows.zip\",\"url\":\"${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/cmp50hx-unlock/${CI_COMMIT_TAG}/cmp50hx-unlock-windows.zip\"}" \
-        --assets-link "{\"name\":\"cmp50hx-unlock-windows.zip.sha256\",\"url\":\"${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/cmp50hx-unlock/${CI_COMMIT_TAG}/cmp50hx-unlock-windows.zip.sha256\"}"
+        --assets-link "{\"name\":\"cmp50hx-unlock-windows.zip.sha256\",\"url\":\"${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/cmp50hx-unlock/${CI_COMMIT_TAG}/cmp50hx-unlock-windows.zip.sha256\"}" \
+        --assets-link "{\"name\":\"50HXUNLK_TPC58.EFI\",\"url\":\"${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/cmp50hx-unlock/${CI_COMMIT_TAG}/50HXUNLK_TPC58.EFI\"}" \
+        --assets-link "{\"name\":\"50HXUNLK_TPC58.EFI.sha256\",\"url\":\"${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/cmp50hx-unlock/${CI_COMMIT_TAG}/50HXUNLK_TPC58.EFI.sha256\"}"

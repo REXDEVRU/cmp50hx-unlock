@@ -3918,6 +3918,13 @@ static EFI_STATUS chainload_preloaded(EFI_HANDLE ImageHandle)
      *      наглухо вешает целые семейства прошивок (X570/X99-E WS AMI,
      *      X299 — лог #25 обрывается на первом же SFS-пробе). */
 
+#if defined(TPC58_FIRMWARE_HANDOFF)
+    /* Clean BDS handoff: return EFI_NOT_FOUND so firmware boots the next
+     * BootOrder entry ({bootmgr}) from disk with no POST and no RAM-loaded
+     * bootmgfw (avoids bootmgr BL_LOG_ERROR_BM_FE_BOOTAPP_LD {Bad Image}). */
+    Print(L"chainload-pre: firmware handoff (no RAM bootmgfw, no POST)\n");
+    return EFI_NOT_FOUND;
+#else
     if (!g_bmBuf || !g_bmSize || !g_bmDp)
         Print(L"chainload-pre: preload empty\n");
     else {
@@ -3940,6 +3947,7 @@ static EFI_STATUS chainload_preloaded(EFI_HANDLE ImageHandle)
      * НИКАКОГО BootNext (NVRAM-записи на этой плате вешают систему). */
     Print(L"chainload-pre: returning to firmware (no POST)\n");
     return EFI_NOT_FOUND;
+#endif
 }
 
 /* ==== Application entry point — release flow map (v3.03) ====
@@ -4865,6 +4873,68 @@ restore:
     u40x_display_close_gates();
 }
 
+/* ===== Minimal +2 SM (56 -> 58) TPC unlock (opt-in --tpc58 build) =====
+ * Recovers exactly one healthy [OFF] TPC on the validated 10de:1e09 /
+ * 10de:1554 CMP 50HX: GPC0.TPC0 (bit 0 of OPT_TPC_GPC0_DISABLE 0x21760,
+ * CTRL_OPT_TPC_GPC0 0x21838, STATUS_OPT_TPC_GPC0 0x21C38).
+ *
+ * All preconditions must match or the function performs zero writes:
+ *   FLOORSWEEP_PLM 0x210DC = 0xFFFFFFFF (opened by the display-gates payload)
+ *   EN_SW_OVERRIDE 0x21040 = 1, FUSE_WDATA 0x2100C = 0
+ *   OPT/STATUS 0x21760/0x21C38 = 0x05, CTRL 0x21838 = 0
+ *   DEFECTIVE 0x215C8 = 0, DISABLE_CP 0x21230 = 0
+ *
+ * Volatile only: FUSE_WDATA stays 0 and CMD_WRITE is never issued (no OTP,
+ * no SPI/VBIOS write). Any readback mismatch restores the original shadow.
+ * Method refs: physicsdolphin/nv-uefi-unlocker rc5-rc7, HS56 TPC experiments. */
+static void
+u40x_tpc58_apply(void)
+{
+    UINT32 fs = mmio_read32(0x210DC);
+    UINT32 en = mmio_read32(0x21040);
+    UINT32 wdata = mmio_read32(0x2100C);
+    UINT32 opt = mmio_read32(0x21760);
+    UINT32 status = mmio_read32(0x21C38);
+    UINT32 ctrl = mmio_read32(0x21838);
+    UINT32 def = mmio_read32(0x215C8);
+    UINT32 cp = mmio_read32(0x21230);
+    BOOLEAN ok;
+
+    Print(L"[tpc58] pre fs=%08x en=%08x wdata=%08x opt=%08x status=%08x "
+          L"ctrl=%08x def=%08x cp=%08x\n",
+          fs, en, wdata, opt, status, ctrl, def, cp);
+    if (fs != 0xFFFFFFFFUL || en != 1 || wdata != 0 ||
+        opt != 0x05UL || status != 0x05UL || ctrl != 0 ||
+        def != 0 || cp != 0) {
+        Print(L"[tpc58] RESULT NO-GO (preflight mismatch, zero writes)\n");
+        goto close;
+    }
+
+    mmio_write32(0x21760, 0x04UL); /* clear GPC0.TPC0 OPT bit only */
+    uefi_call_wrapper(BS->Stall, 1, 1000);
+    ok = (mmio_read32(0x21760) == 0x04UL) &&
+         (mmio_read32(0x21C38) == 0x04UL) &&
+         (mmio_read32(0x21838) == 0) &&
+         (mmio_read32(0x2100C) == 0);
+    Print(L"[tpc58] %s opt=%08x status=%08x ctrl=%08x wdata=%08x\n",
+          ok ? L"PASS (56->58 SM)" : L"VERIFY_FAIL",
+          mmio_read32(0x21760), mmio_read32(0x21C38),
+          mmio_read32(0x21838), mmio_read32(0x2100C));
+    if (!ok) {
+        mmio_write32(0x21760, opt);
+        uefi_call_wrapper(BS->Stall, 1, 1000);
+        Print(L"[tpc58] RESTORED opt=%08x status=%08x\n",
+              mmio_read32(0x21760), mmio_read32(0x21C38));
+    }
+close:
+    mmio_write32(0x210DC, 0xFFFFFF8FUL); /* FLOORSWEEP_PLM */
+    mmio_write32(0x0E5C4, 0xFFFFFFCFUL); /* PMGR_E5C4_PLM */
+    mmio_write32(0x0E2B0, 0xFFFFFFCCUL); /* PMGR_E2B0_PLM */
+    mmio_write32(0x0E2B4, 0xFFFFFFCFUL); /* PMGR_E2B4_PLM */
+    Print(L"[tpc58] gates closed fs=%08x wdata=%08x\n",
+          mmio_read32(0x210DC), mmio_read32(0x2100C));
+}
+
 /* ===== v55 主entry（DIRECT_SEC2，40HX） ===== */
 EFI_STATUS
 efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
@@ -5157,6 +5227,9 @@ efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
 #elif defined(DISPLAY_SNAP_DEFAULT)
     else
         u40x_display_probe(FALSE);
+#elif defined(TPC58_DEFAULT)
+    else
+        u40x_tpc58_apply();
 #endif
     /* v89: SEC2 Sanitize（cyridd kgspCmp40SanitizeSec2AfterExploit 简版——
      * unlock后 SEC2 回冷态：engine reset + MB 清——verify黑屏=非冷态，sanitize 解） */

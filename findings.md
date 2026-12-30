@@ -10,6 +10,28 @@ kernel modules, which need their own trusted signature.
 
 Evidence: [Cyridd/cmpunlocker Secure Boot guide](https://github.com/Cyridd/cmpunlocker/blob/main/windows/README.md#secure-boot) and this project's direct `efibootmgr` EFI entry.
 
+## TPC floorsweep +2 SM (56 → 58) — hardware-verified 2026-12-30
+
+On a 20 GiB `10de:1e09 / 10de:1554` card (`PMC_BOOT_0=0x162000a1`, VBIOS
+`90.02.60.00.1a`, driver 616.92 / GSP 615.71.08, ASUS Z170 PRO GAMING),
+`ssdiag 0.9.14` found **4 healthy `[OFF]` TPCs and 4 protected `[DEF]` TPCs**
+(28/36 TPC = 56 SM): `[OFF]` at `GPC0.TPC0`, `GPC0.TPC2`, `GPC1.TPC0`,
+`GPC4.TPC0`; `[DEF]` at `GPC2.TPC0`, `GPC2.TPC4`, `GPC3.TPC5`, `GPC5.TPC0`.
+
+`FLOORSWEEP_PLM 0x210DC` is closed in the OS (`0xffffff8f`), so the shadow
+must be written by the signed Booter pre-OS. `efi-unlock/build.sh --tpc58`
+reuses the 6-gate display payload and clears only `GPC0.TPC0` bit 0 of
+`0x21760` (`0x05→0x04`, readback `0x21C38=0x04`, `DEF/CP=0`,
+`FUSE_WDATA=0`), restoring on any mismatch.
+
+**L (live):** CUDA `MULTIPROCESSOR_COUNT=58`; GPU-Z `3712 Unfused`,
+`80 / 232` TMU, `358.4 GTexture/s`; `ssdiag` `GR_UNIT_TPC=29`,
+`active=29/36`, `TOPO CHECK consistent`, `VERDICT [turing]: UNLOCKED`.
+Adding `-DTPC58_FIRMWARE_HANDOFF` (BDS boot from disk, no RAM bootmgfw)
+removed the one-off `BL_LOG_ERROR_BM_FE_BOOTAPP_LD {Bad Image}` boot-manager
+error observed with `chainload-pre`. Full guide:
+[`docs/TPC58.md`](docs/TPC58.md) / [`docs/TPC58_RU.md`](docs/TPC58_RU.md).
+
 ## Display output (TU102 CMP 50HX) — software path proven headless
 
 The CMP 50HX's PDISP block is fuse-disabled, not absent. The 6-gate
