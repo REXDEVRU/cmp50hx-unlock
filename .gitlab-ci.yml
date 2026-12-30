@@ -180,9 +180,9 @@ release:gitlab:
       efi-unlock/runs/20260910-ab-stock-vs-efi.md).
 
       New in v1.4.0 — opt-in 50HXUNLK_TPC58.EFI asset (+2 SM, 56 -> 58 via
-      healthy [OFF] TPC floorsweep, per-card; see docs/TPC58.md /
-      docs/TPC58_RU.md). Requires UEFI boot with Above 4G Decoding on and
-      Secure Boot off." \
+      adaptive healthy [OFF] TPC floorsweep across 6 GPCs, verified on two
+      cards; see docs/TPC58.md / docs/TPC58_RU.md). Requires UEFI boot with
+      Above 4G Decoding on and Secure Boot off." \
         --assets-link "{\"name\":\"cmp50hx-unlock-linux.run\",\"url\":\"${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/cmp50hx-unlock/${CI_COMMIT_TAG}/cmp50hx-unlock-linux.run\"}" \
         --assets-link "{\"name\":\"cmp50hx-unlock-linux.tar.gz\",\"url\":\"${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/cmp50hx-unlock/${CI_COMMIT_TAG}/cmp50hx-unlock-linux.tar.gz\"}" \
         --assets-link "{\"name\":\"cmp50hx-unlock-linux.tar.gz.sha256\",\"url\":\"${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/cmp50hx-unlock/${CI_COMMIT_TAG}/cmp50hx-unlock-linux.tar.gz.sha256\"}" \

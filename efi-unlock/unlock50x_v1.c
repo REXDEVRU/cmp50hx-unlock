@@ -3918,13 +3918,27 @@ static EFI_STATUS chainload_preloaded(EFI_HANDLE ImageHandle)
      *      наглухо вешает целые семейства прошивок (X570/X99-E WS AMI,
      *      X299 — лог #25 обрывается на первом же SFS-пробе). */
 
-#if defined(TPC58_FIRMWARE_HANDOFF)
-    /* Clean BDS handoff: return EFI_NOT_FOUND so firmware boots the next
-     * BootOrder entry ({bootmgr}) from disk with no POST and no RAM-loaded
-     * bootmgfw (avoids bootmgr BL_LOG_ERROR_BM_FE_BOOTAPP_LD {Bad Image}). */
-    Print(L"chainload-pre: firmware handoff (no RAM bootmgfw, no POST)\n");
-    return EFI_NOT_FOUND;
-#else
+#if defined(TPC58_DISK_LOAD)
+    /* Load bootmgfw from its real ESP file device path (disk), exactly as
+     * firmware's {bootmgr} BootOption does: no RAM-loaded PE (which caused
+     * bootmgr BL_LOG_ERROR_BM_FE_BOOTAPP_LD {Bad Image}) and no
+     * EFI_NOT_FOUND return (which made ASUS BIOS show a chainload error).
+     * Falls through to the RAM preload if the firmware load fails. */
+    if (g_bmDp) {
+        Print(L"chainload-pre: LoadImage from disk %s...\n", g_bmPath);
+        st = uefi_call_wrapper(BS->LoadImage, 6, FALSE, ImageHandle,
+                               g_bmDp, NULL, 0, &h);
+        if (EFI_ERROR(st)) {
+            Print(L"chainload-pre: disk LoadImage: %r (falling back)\n", st);
+        } else {
+            Print(L"chainload-pre: StartImage (disk) %s...\n", g_bmPath);
+            st = uefi_call_wrapper(BS->StartImage, 3, h, NULL, NULL);
+            Print(L"chainload-pre: StartImage returned: %r\n", st);
+            if (!EFI_ERROR(st))
+                return EFI_SUCCESS;
+        }
+    }
+#endif
     if (!g_bmBuf || !g_bmSize || !g_bmDp)
         Print(L"chainload-pre: preload empty\n");
     else {
@@ -3947,7 +3961,6 @@ static EFI_STATUS chainload_preloaded(EFI_HANDLE ImageHandle)
      * НИКАКОГО BootNext (NVRAM-записи на этой плате вешают систему). */
     Print(L"chainload-pre: returning to firmware (no POST)\n");
     return EFI_NOT_FOUND;
-#endif
 }
 
 /* ==== Application entry point — release flow map (v3.03) ====
@@ -4873,59 +4886,89 @@ restore:
     u40x_display_close_gates();
 }
 
-/* ===== Minimal +2 SM (56 -> 58) TPC unlock (opt-in --tpc58 build) =====
- * Recovers exactly one healthy [OFF] TPC on the validated 10de:1e09 /
- * 10de:1554 CMP 50HX: GPC0.TPC0 (bit 0 of OPT_TPC_GPC0_DISABLE 0x21760,
- * CTRL_OPT_TPC_GPC0 0x21838, STATUS_OPT_TPC_GPC0 0x21C38).
+/* ===== Adaptive +2 SM (56 -> 58) TPC unlock (opt-in --tpc58 build) =====
+ * Scans all 6 TU102 GPCs for the lowest healthy [OFF] TPC — OPT bit set,
+ * DEFECTIVE=0, DISABLE_CP=0, CTRL=0, STATUS==OPT — and clears exactly one
+ * such bit (one TPC = 2 SM) with readback + restore on failure. The fuse
+ * cut map is per-card: card A has GPC0.TPC0 [OFF] while card B has all of
+ * GPC0 [DEF] and healthy [OFF] at GPC1.TPC0 / GPC2.TPC0. A [DEF] TPC is
+ * never touched (opening one gives CUDA_ERROR_ILLEGAL_ADDRESS / Xid 31 /
+ * PRI deadlock 0xbadf2025).
  *
- * All preconditions must match or the function performs zero writes:
+ * Global preconditions (zero writes on any mismatch):
  *   FLOORSWEEP_PLM 0x210DC = 0xFFFFFFFF (opened by the display-gates payload)
  *   EN_SW_OVERRIDE 0x21040 = 1, FUSE_WDATA 0x2100C = 0
- *   OPT/STATUS 0x21760/0x21C38 = 0x05, CTRL 0x21838 = 0
- *   DEFECTIVE 0x215C8 = 0, DISABLE_CP 0x21230 = 0
  *
  * Volatile only: FUSE_WDATA stays 0 and CMD_WRITE is never issued (no OTP,
- * no SPI/VBIOS write). Any readback mismatch restores the original shadow.
- * Method refs: physicsdolphin/nv-uefi-unlocker rc5-rc7, HS56 TPC experiments. */
+ * no SPI/VBIOS write). Method refs: physicsdolphin/nv-uefi-unlocker rc5-rc7,
+ * ArseniiGoPro10 HS56 TPC experiments, ssdiag 0.9.14 TU102 fuse map. */
 static void
 u40x_tpc58_apply(void)
 {
+    static const UINT32 opt_reg[6]    = {0x21760, 0x21764, 0x21768,
+                                         0x2176C, 0x21770, 0x21774};
+    static const UINT32 ctrl_reg[6]   = {0x21838, 0x2183C, 0x21840,
+                                         0x21844, 0x21848, 0x2184C};
+    static const UINT32 status_reg[6] = {0x21C38, 0x21C3C, 0x21C40,
+                                         0x21C44, 0x21C48, 0x21C4C};
+    static const UINT32 def_reg[6]    = {0x215C8, 0x21508, 0x2150C,
+                                         0x21514, 0x21564, 0x215AC};
+    static const UINT32 cp_reg[6]     = {0x21230, 0x21504, 0x215F4,
+                                         0x215A0, 0x214C4, 0x214CC};
     UINT32 fs = mmio_read32(0x210DC);
     UINT32 en = mmio_read32(0x21040);
-    UINT32 wdata = mmio_read32(0x2100C);
-    UINT32 opt = mmio_read32(0x21760);
-    UINT32 status = mmio_read32(0x21C38);
-    UINT32 ctrl = mmio_read32(0x21838);
-    UINT32 def = mmio_read32(0x215C8);
-    UINT32 cp = mmio_read32(0x21230);
-    BOOLEAN ok;
+    UINT32 g, t, mask, bit, opt, target;
+    BOOLEAN found = FALSE;
 
-    Print(L"[tpc58] pre fs=%08x en=%08x wdata=%08x opt=%08x status=%08x "
-          L"ctrl=%08x def=%08x cp=%08x\n",
-          fs, en, wdata, opt, status, ctrl, def, cp);
-    if (fs != 0xFFFFFFFFUL || en != 1 || wdata != 0 ||
-        opt != 0x05UL || status != 0x05UL || ctrl != 0 ||
-        def != 0 || cp != 0) {
-        Print(L"[tpc58] RESULT NO-GO (preflight mismatch, zero writes)\n");
+    Print(L"[tpc58] pre fs=%08x en=%08x wdata=%08x\n",
+          fs, en, mmio_read32(0x2100C));
+    if (fs != 0xFFFFFFFFUL || en != 1 || mmio_read32(0x2100C) != 0) {
+        Print(L"[tpc58] RESULT NO-GO (gate/en/wdata preflight, zero writes)\n");
         goto close;
     }
 
-    mmio_write32(0x21760, 0x04UL); /* clear GPC0.TPC0 OPT bit only */
-    uefi_call_wrapper(BS->Stall, 1, 1000);
-    ok = (mmio_read32(0x21760) == 0x04UL) &&
-         (mmio_read32(0x21C38) == 0x04UL) &&
-         (mmio_read32(0x21838) == 0) &&
-         (mmio_read32(0x2100C) == 0);
-    Print(L"[tpc58] %s opt=%08x status=%08x ctrl=%08x wdata=%08x\n",
-          ok ? L"PASS (56->58 SM)" : L"VERIFY_FAIL",
-          mmio_read32(0x21760), mmio_read32(0x21C38),
-          mmio_read32(0x21838), mmio_read32(0x2100C));
-    if (!ok) {
-        mmio_write32(0x21760, opt);
-        uefi_call_wrapper(BS->Stall, 1, 1000);
-        Print(L"[tpc58] RESTORED opt=%08x status=%08x\n",
-              mmio_read32(0x21760), mmio_read32(0x21C38));
+    for (g = 0; g < 6 && !found; g++) {
+        UINT32 status = mmio_read32(status_reg[g]);
+        UINT32 ctrl   = mmio_read32(ctrl_reg[g]);
+        UINT32 def    = mmio_read32(def_reg[g]);
+        UINT32 cp     = mmio_read32(cp_reg[g]);
+        opt = mmio_read32(opt_reg[g]);
+        Print(L"[tpc58] GPC%u opt=%08x status=%08x ctrl=%08x def=%08x "
+              L"cp=%08x\n", g, opt, status, ctrl, def, cp);
+        if (u40x_fuse_poisoned(opt) || u40x_fuse_poisoned(status) ||
+            u40x_fuse_poisoned(def) || u40x_fuse_poisoned(cp) ||
+            status != opt || ctrl != 0)
+            continue;
+        /* Only bits that are OPT-disabled AND not factory-defective/CP. */
+        mask = opt & ~(def | cp) & 0x3FUL;
+        if (!mask) continue;
+        for (t = 0; t < 6; t++) {
+            bit = 1UL << t;
+            if (!(mask & bit)) continue;
+            target = opt & ~bit;
+            mmio_write32(opt_reg[g], target);
+            uefi_call_wrapper(BS->Stall, 1, 1000);
+            found = (mmio_read32(opt_reg[g]) == target) &&
+                    (mmio_read32(status_reg[g]) == target) &&
+                    (mmio_read32(ctrl_reg[g]) == 0) &&
+                    (mmio_read32(0x2100C) == 0);
+            Print(L"[tpc58] %s target=GPC%u.TPC%u opt=%08x->%08x "
+                  L"status=%08x wdata=%08x\n",
+                  found ? L"PASS (56->58 SM)" : L"VERIFY_FAIL",
+                  g, t, opt, target, mmio_read32(status_reg[g]),
+                  mmio_read32(0x2100C));
+            if (!found) {
+                mmio_write32(opt_reg[g], opt);
+                uefi_call_wrapper(BS->Stall, 1, 1000);
+                Print(L"[tpc58] RESTORED GPC%u opt=%08x status=%08x\n",
+                      g, mmio_read32(opt_reg[g]),
+                      mmio_read32(status_reg[g]));
+            }
+            break; /* one TPC (+2 SM) per boot, verify before any further edit */
+        }
     }
+    if (!found)
+        Print(L"[tpc58] RESULT NO-GO (no healthy [OFF] TPC, zero writes)\n");
 close:
     mmio_write32(0x210DC, 0xFFFFFF8FUL); /* FLOORSWEEP_PLM */
     mmio_write32(0x0E5C4, 0xFFFFFFCFUL); /* PMGR_E5C4_PLM */

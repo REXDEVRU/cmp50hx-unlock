@@ -38,10 +38,25 @@ total: 28/36 TPC = 56/72 SM
 cuts: 4 fuse/OFF, 4 protected DEF
 ```
 
+A **second** 20 GiB `10de:1e09 / 10de:1554` card had a different cut map:
+
+```text
+GPC0  [DEF] [DEF] [DEF] [DEF] [DEF] [DEF]   0 TPC (GPC disabled)
+GPC1  [OFF] [ ON] [ ON] [ ON] [ ON] [ ON]   5 TPC / 10 SM
+GPC2  [OFF] [ ON] [ ON] [ ON] [ ON] [ ON]   5 TPC / 10 SM
+GPC3..GPC5 all [ON]                         6 TPC / 12 SM each
+cuts: 2 fuse/OFF, 6 protected DEF
+```
+
 For comparison, the `ArseniiGoPro10/cmp50hx-display-unlock` HS56 sample had
 a clean `[OFF]` at `GPC2.TPC5` (+2 SM) and a DXR-defective `GPC5.TPC1`, so
-its target address is **not** valid on every 50HX. Always read the matrix
-first.
+its target address is **not** valid on every 50HX.
+
+The `--tpc58` build is therefore **adaptive**: `u40x_tpc58_apply()` scans
+`g = 0..5` for the lowest healthy `[OFF]` bit
+(`mask = OPT & ~(DEFECTIVE | DISABLE_CP) & 0x3F`, `STATUS == OPT`, `CTRL == 0`)
+and clears exactly that one bit. Card A resolves to `GPC0.TPC0`, card B to
+`GPC1.TPC0`; cards with no healthy `[OFF]` TPC log `NO-GO` with zero writes.
 
 ## Prerequisites and preflight
 
@@ -56,18 +71,18 @@ Read-only on the target OS (Windows `ssdiag 0.9.14` or Linux
    the shadow cannot be written from PL0 — it must be done by the signed
    Booter pre-OS.
 
-Register map used by the verified `GPC0.TPC0` target (`g = GPC index`):
+TU102 per-GPC register map (`g = 0..5`, `ssdiag 0.9.14` table):
 
-| Role | Address | Stock (verified card) |
-|---|---|---|
-| `OPT_TPC_GPCx_DISABLE` | `0x21760 + 4*g` | `GPC0 = 0x05` (TPC0 + TPC2) |
-| `CTRL_OPT_TPC_GPCx` | `0x21838 + 4*g` | `0x00` |
-| `STATUS_OPT_TPC_GPCx` | `0x21C38 + 4*g` | `GPC0 = 0x05` |
-| `OPT_TPC_GPCx_DEFECTIVE` (GPC0) | `0x215C8` | `0x00` |
-| `OPT_TPC_GPCx_DISABLE_CP` (GPC0) | `0x21230` | `0x00` |
-| `FLOORSWEEP_PLM` | `0x210DC` | `0xFFFFFF8F` (closed) |
-| `EN_SW_OVERRIDE` | `0x21040` | `0x01` |
-| `FUSE_WDATA` | `0x2100C` | `0x00` |
+| Role | GPC0 | GPC1 | GPC2 | GPC3 | GPC4 | GPC5 |
+|---|---|---|---|---|---|---|
+| `OPT_TPC_GPCx_DISABLE` | `0x21760` | `0x21764` | `0x21768` | `0x2176C` | `0x21770` | `0x21774` |
+| `CTRL_OPT_TPC_GPCx` | `0x21838` | `0x2183C` | `0x21840` | `0x21844` | `0x21848` | `0x2184C` |
+| `STATUS_OPT_TPC_GPCx` | `0x21C38` | `0x21C3C` | `0x21C40` | `0x21C44` | `0x21C48` | `0x21C4C` |
+| `OPT_TPC_GPCx_DEFECTIVE` | `0x215C8` | `0x21508` | `0x2150C` | `0x21514` | `0x21564` | `0x215AC` |
+| `OPT_TPC_GPCx_DISABLE_CP` | `0x21230` | `0x21504` | `0x215F4` | `0x215A0` | `0x214C4` | `0x214CC` |
+
+Global gates: `FLOORSWEEP_PLM 0x210DC` (stock closed `0xFFFFFF8F`),
+`EN_SW_OVERRIDE 0x21040 = 1`, `FUSE_WDATA 0x2100C = 0`.
 
 ## Build and deploy
 
@@ -79,21 +94,21 @@ cd efi-unlock
 `--tpc58` selects the 6-gate display payload
 (`patch_v67_display_gates.py`, opens `DEBUGCTRL_PLM`, `XP3G_PLM0`,
 `FLOORSWEEP_PLM`, and the three PMGR PLMs via the signed Booter ROP chain)
-plus `-DTPC58_DEFAULT -DTPC58_FIRMWARE_HANDOFF`:
+plus `-DTPC58_DEFAULT -DTPC58_DISK_LOAD`:
 
 - `u40x_tpc58_apply()` runs after `u40x_gen3_fuse_clear()` (which leaves
-  `EN_SW_OVERRIDE=1`). It requires **exact** preflight matches
-  (`FLOORSWEEP_PLM=0xFFFFFFFF`, `EN_SW_OVERRIDE=1`, `FUSE_WDATA=0`,
-  `OPT/STATUS=0x05`, `CTRL=0`, `DEF=0`, `CP=0`); on any mismatch it logs
-  `NO-GO` and performs **zero writes**. It clears only bit 0 of `0x21760`
-  (`0x05 → 0x04`), verifies `0x21C38 == 0x04`, restores `0x05` on failure,
-  and closes all four gates on every exit path. `FUSE_WDATA` stays `0` and
-  `CMD_WRITE` is never issued.
-- `-DTPC58_FIRMWARE_HANDOFF` makes `chainload_preloaded()` return
-  `EFI_NOT_FOUND` immediately so firmware BDS boots the next BootOrder
-  entry (`{bootmgr}`) from disk with **no POST** and no RAM-loaded
-  `bootmgfw.efi`. This avoids a `BL_LOG_ERROR_BM_FE_BOOTAPP_LD: {Bad Image}`
-  error in Windows Boot Manager seen with the RAM chainload on this host.
+  `EN_SW_OVERRIDE=1`). It requires global preflight
+  (`FLOORSWEEP_PLM=0xFFFFFFFF`, `EN_SW_OVERRIDE=1`, `FUSE_WDATA=0`), then
+  scans all six GPCs for the first healthy `[OFF]` TPC, clears **only that
+  one OPT bit**, verifies `STATUS` + `CTRL` + `FUSE_WDATA` readback, and
+  restores the original on failure. All four gates are closed on every exit
+  path. `CMD_WRITE` is never issued.
+- `-DTPC58_DISK_LOAD` makes `chainload_preloaded()` call
+  `BS->LoadImage(..., g_bmDp, NULL, 0, ...)` (bootmgfw loaded **from disk**
+  via its real ESP file device path) and `StartImage`. This boots Windows
+  exactly as firmware's `{bootmgr}` entry does: no `EFI_NOT_FOUND` chainload
+  error popup from BIOS, and no `BL_LOG_ERROR_BM_FE_BOOTAPP_LD {Bad Image}`
+  from the RAM-loaded bootmgfw path (which remains only as a fallback).
 
 Deploy to the ESP (back up the existing image first):
 
@@ -113,11 +128,16 @@ Reboot once.
 ESP `\50hx_log.txt`:
 
 ```text
-[tpc58] pre fs=ffffffff en=00000001 wdata=00000000 opt=00000005 status=00000005 ctrl=00000000 def=00000000 cp=00000000
-[tpc58] PASS (56->58 SM) opt=00000004 status=00000004 ctrl=00000000 wdata=00000000
+[tpc58] pre fs=ffffffff en=00000001 wdata=00000000
+[tpc58] GPC0 opt=0000003f status=0000003f ctrl=00000000 def=0000003f cp=0000003f
+[tpc58] GPC1 opt=00000001 status=00000001 ctrl=00000000 def=00000000 cp=00000000
+[tpc58] PASS (56->58 SM) target=GPC1.TPC0 opt=00000001->00000000 status=00000000 wdata=00000000
 [tpc58] gates closed fs=ffffffef wdata=00000000
-chainload-pre: firmware handoff (no RAM bootmgfw, no POST)
+chainload-pre: LoadImage from disk \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
+chainload-pre: StartImage (disk) \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
 ```
+
+(On card A the same build logs `target=GPC0.TPC0 opt=00000005->00000004`.)
 
 In the OS:
 
@@ -141,11 +161,12 @@ In the OS:
   cold boot.
 - Do not retry in the same session after a STOP / unverified FLR; power off
   first.
-- This build is **single-TPC only** and hard-coded to the validated
-  `GPC0.TPC0` preflight; adapt `u40x_tpc58_apply()` with the target card's
-  readback before touching another board. Three additional healthy `[OFF]`
-  TPCs remain on the verified card (`GPC0.TPC2`, `GPC1.TPC0`, `GPC4.TPC0`),
-  i.e. up to 64 SM by the same one-TPC-at-a-time method.
+- This build is **single-TPC per boot** (one healthy `[OFF]` TPC = +2 SM),
+  but the target is selected adaptively across all six GPCs, so it works on
+  both verified cards without recompilation. Card A has three more healthy
+  `[OFF]` TPCs (`GPC0.TPC2`, `GPC1.TPC0`, `GPC4.TPC0`) and card B one more
+  (`GPC2.TPC0`); additional +2 SM steps would need repeated boot cycles
+  (or an opt-in higher target count) with `ssdiag` verification each time.
 - **Whole-GPC** topology refresh is *not* implemented here: `GR_TOPO` /
   `RING_ENUM_GPC` are reset/DevInit-latched and require the two-pass PCIe
   FLR path (see `physicsdolphin/nv-uefi-unlocker` v2.3.0-rc7, issue #415,

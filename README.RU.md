@@ -46,24 +46,27 @@ Gen3-способный root-порт в BIOS. Проверено на `8.0 GT/s
 
 ## Опционально: +2 SM (56 → 58) через floorsweep TPC
 
-**Сделано и проверено на железе 30.12.2026.** Отдельная opt-in сборка EFI
-(`efi-unlock/build.sh --tpc58` → `50HXUNLK_TPC58.EFI`, с v1.4.0 также
-прикладывается к релизу) снимает до ОС **один здоровый `[OFF]` TPC** из
-теней floorsweep TU102: **28/36 TPC = 56 SM (3584 CUDA / 224 TMU)** →
-**29/36 TPC = 58 SM (3712 CUDA / 232 TMU)**. Стандартные архивы одной
-командой оставляют 56 SM; `--tpc58` опционален, потому что карта срезов
-`[OFF]`/`[DEF]` **индивидуальна для каждой карты**, а форсирование `[DEF]`
-роняет драйвер.
+**Сделано и проверено на железе 30.12.2026 на двух разных CMP 50HX.**
+Отдельная opt-in сборка EFI (`efi-unlock/build.sh --tpc58` →
+`50HXUNLK_TPC58.EFI`, с v1.4.0 прикладывается к релизу) снимает до ОС
+**один здоровый `[OFF]` TPC** из теней floorsweep TU102: **28/36 TPC = 56 SM
+(3584 CUDA / 224 TMU)** → **29/36 TPC = 58 SM (3712 CUDA / 232 TMU)**.
+Стандартные архивы одной командой оставляют 56 SM; `--tpc58` опционален,
+потому что карта срезов `[OFF]`/`[DEF]` **индивидуальна для каждой карты**,
+а форсирование `[DEF]` роняет драйвер.
 
 Механизм: 6-гейтовый V67-payload через подписанный Booter ROP открывает
-`FLOORSWEEP_PLM 0x210DC`; `u40x_tpc58_apply()` проверяет точные предусловия
-(`EN_SW_OVERRIDE=1`, `FUSE_WDATA=0`, `OPT/STATUS/CTRL/DEF/CP` целевого TPC)
-и снимает только этот один бит с readback и восстановлением при ошибке.
+`FLOORSWEEP_PLM 0x210DC`; `u40x_tpc58_apply()` проверяет глобальные
+предусловия (`EN_SW_OVERRIDE=1`, `FUSE_WDATA=0`), сканирует все 6 GPC и
+снимает первый здоровый `[OFF]`-бит (`DEFECTIVE=0`, `DISABLE_CP=0`,
+`CTRL=0`, `STATUS=OPT`) с readback и восстановлением при ошибке.
 `FUSE_WDATA`/`CMD_WRITE` не трогаются (ни OTP, ни прошивки VBIOS).
-`-DTPC58_FIRMWARE_HANDOFF` передаёт управление BDS без `bootmgfw.efi` из
-ОЗУ, убирая ошибку `{Bad Image}` в Windows Boot Manager.
+`-DTPC58_DISK_LOAD` загружает `bootmgfw.efi` с диска по file device path
+ESP (штатный метод пункта `{bootmgr}`), убирая и ошибку chainload в BIOS,
+и `{Bad Image}` при RAM-загрузке.
 
-Проверено на карте 20 ГБ `10de:1e09 / 10de:1554`: CUDA сообщает **58 SM**,
+Проверено на двух картах 20 ГБ `10de:1e09 / 10de:1554` (цели
+`GPC0.TPC0` и `GPC1.TPC0` соответственно): CUDA сообщает **58 SM**,
 GPU-Z — `3712 Unfused` / `80 / 232` TMU / `358.4 GTexture/s`, `ssdiag`
 подтверждает `GR_UNIT_TPC=29`, `active=29/36`, `TOPO CHECK consistent`,
 `VERDICT [turing]: UNLOCKED`. Полная процедура, карта регистров, откат и

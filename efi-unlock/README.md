@@ -64,28 +64,29 @@ INT32, and memory bandwidth are not clamped).
 | PCIe Gen2 x4 | no — OS-side only (issue #25) | patch 04 / OS-side tooling |
 | PCIe Gen3 gates + fuse trio | **yes** — payload opens DEBUGCTRL_PLM/XP3G and the EFI clears the Gen3-disable fuse shadows pre-OS (`[gen3gates]`/`[gen3fuse]` log lines; opt out with the `nogen3` load option) | also in patch 01 |
 | Display-output probe (experimental) | opt-in only: `build.sh --display` (snapshot-only default) / `--display-write` (attempt default) embed the 6-gate display payload; load options `dispsnap` (read-only) / `dispprobe` (shadow clear + PDISP pulse + DispPLL/UPHY replay, fully restored on failure). PDISP revival is hardware-proven; see [`../docs/research/CMP50_DISPLAY_UNLOCK.md`](../docs/research/CMP50_DISPLAY_UNLOCK.md) | no |
-| +2 SM / 58 SM (TPC floorsweep, opt-in) | `build.sh --tpc58` embeds the same 6-gate payload and runs `u40x_tpc58_apply()` to clear one healthy `[OFF]` TPC (`GPC0.TPC0` on the validated card: `0x21760 0x05→0x04`, `0x21C38→0x04`), 56→58 SM / 3584→3712 CUDA / 224→232 TMU; strict preflight, readback, restore on failure; no `[DEF]` TPC touched. See [`../docs/TPC58.md`](../docs/TPC58.md) | no |
+| +2 SM / 58 SM (TPC floorsweep, opt-in) | `build.sh --tpc58` embeds the same 6-gate payload and runs `u40x_tpc58_apply()` to adaptively find and clear one healthy `[OFF]` TPC across all 6 GPCs (56→58 SM / 3584→3712 CUDA / 224→232 TMU); strict preflight, readback, restore on failure; `[DEF]` TPCs never touched. Verified on two different cards (`GPC0.TPC0` and `GPC1.TPC0`). See [`../docs/TPC58.md`](../docs/TPC58.md) | no |
 | Idle-power governor | no | separate tools |
 
 ### `--tpc58` build notes
 
 `bash ./build.sh --tpc58` produces `50HXUNLK_TPC58.EFI` with
-`-DTPC58_DEFAULT -DTPC58_FIRMWARE_HANDOFF`. It runs after
+`-DTPC58_DEFAULT -DTPC58_DISK_LOAD`. It runs after
 `u40x_gen3_fuse_clear()`, closes all four gates on every exit path, and
-never writes `FUSE_WDATA`/`CMD_WRITE`. `-DTPC58_FIRMWARE_HANDOFF` returns
-`EFI_NOT_FOUND` from `chainload_preloaded()` so BDS boots `{bootmgr}` from
-disk with no POST (avoids `BL_LOG_ERROR_BM_FE_BOOTAPP_LD {Bad Image}` from a
-RAM-loaded bootmgfw). Expected ESP log lines:
+never writes `FUSE_WDATA`/`CMD_WRITE`. `-DTPC58_DISK_LOAD` calls
+`BS->LoadImage` on `g_bmDp` with a NULL buffer (bootmgfw loaded from disk
+exactly as firmware's `{bootmgr}` entry does), avoiding both the BIOS
+chainload error from `EFI_NOT_FOUND` and the RAM-load `{Bad Image}` error.
+Expected ESP log lines (card B; card A logs `target=GPC0.TPC0`):
 
 ```text
-[tpc58] PASS (56->58 SM) opt=00000004 status=00000004 ctrl=00000000 wdata=00000000
+[tpc58] PASS (56->58 SM) target=GPC1.TPC0 opt=00000001->00000000 status=00000000 wdata=00000000
 [tpc58] gates closed fs=ffffffef wdata=00000000
-chainload-pre: firmware handoff (no RAM bootmgfw, no POST)
+chainload-pre: LoadImage from disk \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
+chainload-pre: StartImage (disk) \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
 ```
 
-The target TPC and its preflight constants are per-card; do not deploy
-`50HXUNLK_TPC58.EFI` on a board with a different `[OFF]`/`[DEF]` map without
-reading the fuse matrix first (see [`../docs/TPC58.md`](../docs/TPC58.md)).
+See [`../docs/TPC58.md`](../docs/TPC58.md) for the per-GPC register table,
+`[OFF]`/`[DEF]` classification and rollback.
 
 **Gen2 is never attempted pre-OS** (removed in v1.1.8, issue #25): the
 pre-OS retrain never trained on any host (X79: `LNKCTL2` reads back

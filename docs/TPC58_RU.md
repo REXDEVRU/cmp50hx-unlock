@@ -39,9 +39,25 @@ GPC5  [DEF] [ ON] [ ON] [ ON] [ ON] [ ON]   5 TPC / 10 SM
 срезы: 4 fuse/OFF, 4 защищённых DEF
 ```
 
+На **второй** карте 20 ГБ `10de:1e09 / 10de:1554` карта срезов другая:
+
+```text
+GPC0  [DEF] [DEF] [DEF] [DEF] [DEF] [DEF]   0 TPC (GPC отключён)
+GPC1  [OFF] [ ON] [ ON] [ ON] [ ON] [ ON]   5 TPC / 10 SM
+GPC2  [OFF] [ ON] [ ON] [ ON] [ ON] [ ON]   5 TPC / 10 SM
+GPC3..GPC5 полностью [ON]                    6 TPC / 12 SM каждый
+срезы: 2 fuse/OFF, 6 защищённых DEF
+```
+
 Для сравнения: на образце `ArseniiGoPro10/cmp50hx-display-unlock` HS56
 чистый `[OFF]` был в `GPC2.TPC5` (+2 SM), а `GPC5.TPC1` давал потери в DXR —
 то есть адреса **не переносятся** на другую карту без чтения матрицы.
+
+Поэтому сборка `--tpc58` **адаптивна**: `u40x_tpc58_apply()` сканирует
+`g = 0..5` и ищет первый здоровый `[OFF]`-бит
+(`mask = OPT & ~(DEFECTIVE | DISABLE_CP) & 0x3F`, `STATUS == OPT`, `CTRL == 0`),
+снимая ровно один бит. На карте A это `GPC0.TPC0`, на карте B —
+`GPC1.TPC0`; если здоровых `[OFF]` нет, пишется `NO-GO` и **ноль записей**.
 
 ## Предусловия и проверки
 
@@ -54,18 +70,18 @@ GPC5  [DEF] [ ON] [ ON] [ ON] [ ON] [ ON]   5 TPC / 10 SM
 3. `FLOORSWEEP_PLM 0x210DC` в ОС закрыт (`0xFFFFFF8F`), поэтому из PL0 тень
    не пишется — запись делает подписанный Booter до ОС.
 
-Карта регистров для проверенного `GPC0.TPC0` (`g` — индекс GPC):
+Карта регистров TU102 (`g = 0..5`, таблица `ssdiag 0.9.14`):
 
-| Роль | Адрес | Сток (проверенная карта) |
-|---|---|---|
-| `OPT_TPC_GPCx_DISABLE` | `0x21760 + 4*g` | `GPC0 = 0x05` (TPC0 + TPC2) |
-| `CTRL_OPT_TPC_GPCx` | `0x21838 + 4*g` | `0x00` |
-| `STATUS_OPT_TPC_GPCx` | `0x21C38 + 4*g` | `GPC0 = 0x05` |
-| `OPT_TPC_GPCx_DEFECTIVE` (GPC0) | `0x215C8` | `0x00` |
-| `OPT_TPC_GPCx_DISABLE_CP` (GPC0) | `0x21230` | `0x00` |
-| `FLOORSWEEP_PLM` | `0x210DC` | `0xFFFFFF8F` (закрыт) |
-| `EN_SW_OVERRIDE` | `0x21040` | `0x01` |
-| `FUSE_WDATA` | `0x2100C` | `0x00` |
+| Роль | GPC0 | GPC1 | GPC2 | GPC3 | GPC4 | GPC5 |
+|---|---|---|---|---|---|---|
+| `OPT_TPC_GPCx_DISABLE` | `0x21760` | `0x21764` | `0x21768` | `0x2176C` | `0x21770` | `0x21774` |
+| `CTRL_OPT_TPC_GPCx` | `0x21838` | `0x2183C` | `0x21840` | `0x21844` | `0x21848` | `0x2184C` |
+| `STATUS_OPT_TPC_GPCx` | `0x21C38` | `0x21C3C` | `0x21C40` | `0x21C44` | `0x21C48` | `0x21C4C` |
+| `OPT_TPC_GPCx_DEFECTIVE` | `0x215C8` | `0x21508` | `0x2150C` | `0x21514` | `0x21564` | `0x215AC` |
+| `OPT_TPC_GPCx_DISABLE_CP` | `0x21230` | `0x21504` | `0x215F4` | `0x215A0` | `0x214C4` | `0x214CC` |
+
+Глобальные гейты: `FLOORSWEEP_PLM 0x210DC` (сток закрыт `0xFFFFFF8F`),
+`EN_SW_OVERRIDE 0x21040 = 1`, `FUSE_WDATA 0x2100C = 0`.
 
 ## Сборка и установка
 
@@ -77,21 +93,21 @@ cd efi-unlock
 `--tpc58` использует 6-гейтовый display-payload
 (`patch_v67_display_gates.py`: через подписанный Booter ROP открываются
 `DEBUGCTRL_PLM`, `XP3G_PLM0`, `FLOORSWEEP_PLM` и три PMGR PLM) плюс
-`-DTPC58_DEFAULT -DTPC58_FIRMWARE_HANDOFF`:
+`-DTPC58_DEFAULT -DTPC58_DISK_LOAD`:
 
 - `u40x_tpc58_apply()` вызывается после `u40x_gen3_fuse_clear()`
-  (оставляет `EN_SW_OVERRIDE=1`). Требуется **точное** совпадение всех
-  предусловий (`FLOORSWEEP_PLM=0xFFFFFFFF`, `EN_SW_OVERRIDE=1`,
-  `FUSE_WDATA=0`, `OPT/STATUS=0x05`, `CTRL=0`, `DEF=0`, `CP=0`); при любом
-  несовпадении — `NO-GO` и **ноль записей**. Снимается только бит 0
-  `0x21760` (`0x05 → 0x04`), проверяется `0x21C38 == 0x04`, при ошибке
-  восстанавливается `0x05`; на всех путях гейты закрываются.
-  `FUSE_WDATA` остаётся `0`, `CMD_WRITE` не issuing.
-- `-DTPC58_FIRMWARE_HANDOFF` заставляет `chainload_preloaded()` сразу
-  вернуть `EFI_NOT_FOUND`, и прошивка BDS без POST запускает следующий пункт
-  BootOrder (`{bootmgr}`) с диска, без `bootmgfw.efi` из ОЗУ. Это убирает
-  ошибку `BL_LOG_ERROR_BM_FE_BOOTAPP_LD: {Bad Image}` в Windows Boot Manager,
-  проявившуюся на этом хосте при RAM-chainload.
+  (оставляет `EN_SW_OVERRIDE=1`). Глобальные предусловия:
+  `FLOORSWEEP_PLM=0xFFFFFFFF`, `EN_SW_OVERRIDE=1`, `FUSE_WDATA=0`. Затем
+  сканируются все 6 GPC, находится первый здоровый `[OFF]`-бит, снимается
+  **только он**, проверяются readback `STATUS`/`CTRL`/`FUSE_WDATA`, при ошибке
+  значение восстанавливается. На всех путях гейты закрываются.
+  `CMD_WRITE` не issuing.
+- `-DTPC58_DISK_LOAD` заставляет `chainload_preloaded()` вызвать
+  `BS->LoadImage(..., g_bmDp, NULL, 0, ...)` — загрузить `bootmgfw.efi`
+  **с диска** по настоящему file device path ESP и передать управление через
+  `StartImage`. Это штатный путь пункта `{bootmgr}`: нет ни ошибки chainload
+  от BIOS (возврат `EFI_NOT_FOUND`), ни `{Bad Image}` в Windows Boot Manager
+  (RAM-загрузка оставлена только fallback'ом).
 
 Установка на ESP (сначала резервная копия):
 
@@ -111,11 +127,16 @@ Secure Boot выключен (или EFI подписан, а его серти�
 `\50hx_log.txt` на ESP:
 
 ```text
-[tpc58] pre fs=ffffffff en=00000001 wdata=00000000 opt=00000005 status=00000005 ctrl=00000000 def=00000000 cp=00000000
-[tpc58] PASS (56->58 SM) opt=00000004 status=00000004 ctrl=00000000 wdata=00000000
+[tpc58] pre fs=ffffffff en=00000001 wdata=00000000
+[tpc58] GPC0 opt=0000003f status=0000003f ctrl=00000000 def=0000003f cp=0000003f
+[tpc58] GPC1 opt=00000001 status=00000001 ctrl=00000000 def=00000000 cp=00000000
+[tpc58] PASS (56->58 SM) target=GPC1.TPC0 opt=00000001->00000000 status=00000000 wdata=00000000
 [tpc58] gates closed fs=ffffffef wdata=00000000
-chainload-pre: firmware handoff (no RAM bootmgfw, no POST)
+chainload-pre: LoadImage from disk \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
+chainload-pre: StartImage (disk) \EFI\MICROSOFT\BOOT\BOOTMGFW.EFI...
 ```
+
+(На карте A та же сборка логирует `target=GPC0.TPC0 opt=00000005->00000004`.)
 
 В ОС:
 
@@ -138,10 +159,12 @@ chainload-pre: firmware handoff (no RAM bootmgfw, no POST)
   S4 или холодную загрузку.
 - После STOP / непроверенного FLR не повторять попытку в той же сессии —
   сначала полное обесточивание.
-- Сборка **одного TPC** и жёстко привязана к проверенному `GPC0.TPC0`; для
-  другой платы нужно переписать пре-проверку под её readback. На проверенной
-  карте осталось ещё **3 здоровых `[OFF]` TPC** (`GPC0.TPC2`, `GPC1.TPC0`,
-  `GPC4.TPC0`) — до **64 SM** тем же пошаговым методом.
+- Сборка снимает **один TPC за загрузку** (+2 SM), но выбирает его
+  адаптивно по всем шести GPC, поэтому работает на обеих проверенных картах
+  без пересборки. На карте A осталось ещё 3 здоровых `[OFF]` TPC
+  (`GPC0.TPC2`, `GPC1.TPC0`, `GPC4.TPC0`), на карте B — один (`GPC2.TPC0`);
+  дальнейший рост до 60–64 SM требует повторных циклов загрузки с проверкой
+  `ssdiag` после каждого шага.
 - **Целый GPC** здесь не поднимается: `GR_TOPO` / `RING_ENUM_GPC` фиксируются
   при reset/DevInit и требуют двухпроходного PCIe FLR (см.
   `physicsdolphin/nv-uefi-unlocker` v2.3.0-rc7, issue #415, подтверждено

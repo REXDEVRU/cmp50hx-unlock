@@ -27,10 +27,20 @@ reuses the 6-gate display payload and clears only `GPC0.TPC0` bit 0 of
 **L (live):** CUDA `MULTIPROCESSOR_COUNT=58`; GPU-Z `3712 Unfused`,
 `80 / 232` TMU, `358.4 GTexture/s`; `ssdiag` `GR_UNIT_TPC=29`,
 `active=29/36`, `TOPO CHECK consistent`, `VERDICT [turing]: UNLOCKED`.
-Adding `-DTPC58_FIRMWARE_HANDOFF` (BDS boot from disk, no RAM bootmgfw)
-removed the one-off `BL_LOG_ERROR_BM_FE_BOOTAPP_LD {Bad Image}` boot-manager
-error observed with `chainload-pre`. Full guide:
-[`docs/TPC58.md`](docs/TPC58.md) / [`docs/TPC58_RU.md`](docs/TPC58_RU.md).
+A **second** 20 GiB `10de:1e09 / 10de:1554` card had a different cut map
+(GPC0 fully `[DEF]`, healthy `[OFF]` at `GPC1.TPC0` and `GPC2.TPC0`), so
+the EFI was made adaptive: it scans the six per-GPC OPT/CTRL/STATUS/DEF/CP
+shadow pairs and clears the first healthy `[OFF]` bit. Verified live:
+`[tpc58] PASS (56->58 SM) target=GPC1.TPC0 opt=00000001->00000000
+status=00000000`, CUDA 58 SM, `GR_UNIT_TPC=29`, `TOPO CHECK consistent`.
+
+`-DTPC58_FIRMWARE_HANDOFF` (return `EFI_NOT_FOUND` to BDS) avoided the
+`BL_LOG_ERROR_BM_FE_BOOTAPP_LD {Bad Image}` error but produced a BIOS
+chainload error popup; replacing it with `-DTPC58_DISK_LOAD`
+(`BS->LoadImage` from `g_bmDp` with NULL buffer, i.e. bootmgfw from disk)
+removed **both** errors (`StartImage (disk) ...`, no Event 158, no popup).
+Full guide: [`docs/TPC58.md`](docs/TPC58.md) /
+[`docs/TPC58_RU.md`](docs/TPC58_RU.md).
 
 ## Display output (TU102 CMP 50HX) — software path proven headless
 

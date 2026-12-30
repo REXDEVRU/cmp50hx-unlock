@@ -31,7 +31,7 @@ elif [ "${1:-}" = "--tpc58" ]; then
     # open) + single healthy [OFF] TPC (GPC0.TPC0) shadow clear, no display
     # or PMGR writes. See u40x_tpc58_apply() in unlock50x_v1.c.
     DISPLAY_BUILD=1
-    DISPLAY_DEF="-DTPC58_DEFAULT -DTPC58_FIRMWARE_HANDOFF"
+    DISPLAY_DEF="-DTPC58_DEFAULT -DTPC58_DISK_LOAD"
     DISPLAY_OUT=50HXUNLK_TPC58.EFI
 fi
 
