@@ -33,6 +33,8 @@ Options:
                  (50HXUNLK_TPC58.EFI) instead of the standard EFI.
                  Cold boot is required. Values above 60 SM per card are
                  experimental upstream; verify the read-only TPC map first.
+                 The current EFI applies TPC to the first detected CMP 50HX
+                 per boot; on multi-GPU hosts verify each device separately.
   --no-efi       install only the Linux modules and userspace stack;
                  do not build or deploy an EFI payload.
   --efi-only     build and deploy only the EFI payload; skip install.sh.
@@ -139,6 +141,10 @@ fi
 
 if (( no_efi == 0 )); then
     if (( tpc == 1 )); then
+        tpc_gpu_count="$(lspci -Dnnd 10de:1e09 2>/dev/null | wc -l || true)"
+        if (( tpc_gpu_count > 1 )); then
+            log "WARNING: the current TPC EFI applies TPC to the first detected CMP 50HX only (found ${tpc_gpu_count} cards); verify per-device SM counts after boot"
+        fi
         log "reading current TPC fuse/OPT map (read-only BAR0)"
         python3 "$repo_root/linux-gen3/cmp50hx-tpc-diag.py"
         log "WARNING: TPC all-off is experimental above 60 SM per card; cold boot and validation are required"

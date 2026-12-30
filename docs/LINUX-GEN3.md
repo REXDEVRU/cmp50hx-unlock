@@ -122,6 +122,8 @@ One measured batch for `0000:03:00.0` was 3.633 TFLOPS. Its other four batches r
 
 The SGEMM table measures the TPC increment over a 56-SM compute-unlocked baseline. It does not measure the total gain from fully stock to the combined NVUU TPC and Gen3 state.
 
+The EFI applies the TPC/Gen3 policy to one detected CMP 50HX per boot; on a multi-GPU host only that first card receives the TPC state. Check the number of `[tpcall]` blocks in `50hx_log.txt` and CUDA `multiProcessorCount` per device. The TPC state is volatile and requires a cold boot.
+
 ## Validated configuration and result
 
 The sequence was validated on a host with three CMP 50HX cards:

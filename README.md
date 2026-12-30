@@ -118,7 +118,9 @@ python3 linux-gen3/cmp50hx-tpc-diag.py --verbose
 Then install/switch the TPC EFI with `sudo bash ./install-gen3.sh --tpc`.
 The repository's `50HXUNLK_TPC58.EFI` and the external NVUU RC6 handoff are
 both accepted by patch 11. A cold boot is required. Values above 60 SM per
-card are experimental upstream and need validation.
+card are experimental upstream and need validation. The current EFI applies
+TPC to the first detected CMP 50HX per boot; on multi-GPU hosts verify each
+card separately (CUDA `multiProcessorCount` and `[tpcall]` log blocks).
 
 ## UEFI compute unlock (working, no kernel patches needed)
 

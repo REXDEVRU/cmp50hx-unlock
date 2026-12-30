@@ -159,6 +159,11 @@ In the OS:
 
 ## Rollback and limits
 
+- **One GPU per EFI boot:** the current EFI discovers and applies the TPC/Gen3
+  policy to one CMP 50HX per boot (the first match). On a multi-GPU host only
+  that card receives the TPC state; check the number of `[tpcall]` blocks in
+  `50hx_log.txt` and query CUDA `multiProcessorCount` per device. Applying TPC
+  to several cards in one boot is not implemented by this EFI.
 - **Temporary**: full power-off (~5 s) clears all volatile overrides back
   to 56 SM. Restoring `50HXUNLK.EFI.bak-pre-tpc58` on the ESP keeps the
   standard 56 SM unlock.
