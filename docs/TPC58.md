@@ -194,6 +194,18 @@ with bit-4-clear readback accepted (`0xFFFFFFEF`) — the driver logs
 overrides. Stock locked cards (`SS0=0`, `EN_SW_OVERRIDE=0`) never match.
 Do not unload/reload the NVIDIA modules after the EFI writes; cold boot.
 
+From a source checkout of this fork, the complete TPC + Gen3 Linux install is:
+
+```bash
+python3 linux-gen3/cmp50hx-tpc-diag.py --verbose   # read-only per-card map
+sudo bash ./install-gen3.sh --tpc                 # stack + TPC EFI + cold boot
+```
+
+`install-gen3.sh --tpc` builds `50HXUNLK_TPC58.EFI`, installs the patched
+Linux stack (including patch 11 and `cmp50_preunlocked_handoff=1`), and deploys
+the EFI.  On an already installed stack use `sudo bash ./install-gen3.sh
+--efi-only --tpc`.
+
 ## References
 
 - `physicsdolphin/nv-uefi-unlocker` v2.3.0-rc5–rc7 (`docs/cmp-fuse-shadow.md`,

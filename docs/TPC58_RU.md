@@ -191,6 +191,18 @@ stockflow ROP-транзакцию, которая перезаписала бы
 Стоковая закрытая карта (`SS0=0`, `EN_SW_OVERRIDE=0`) под проверку не подходит.
 Не выгружать/перезагружать модули NVIDIA после записей EFI; холодная загрузка.
 
+Из исходников этого форка полная установка TPC + Gen3 выполняется так:
+
+```bash
+python3 linux-gen3/cmp50hx-tpc-diag.py --verbose   # карта TPC, только чтение
+sudo bash ./install-gen3.sh --tpc                 # стек + TPC EFI + cold boot
+```
+
+`install-gen3.sh --tpc` собирает `50HXUNLK_TPC58.EFI`, ставит патченный
+Linux-стек (включая патч 11 и `cmp50_preunlocked_handoff=1`) и разворачивает
+EFI. На уже установленном стеке используй `sudo bash ./install-gen3.sh
+--efi-only --tpc`.
+
 ## Ссылки
 
 - `physicsdolphin/nv-uefi-unlocker` v2.3.0-rc5–rc7

@@ -49,6 +49,21 @@ three-card host (kernel 6.8.0-136) and single-card host (kernel
 and verification lines: [Linux PCIe Gen3 guide](docs/LINUX-GEN3.md)
 ([Russian](docs/LINUX-GEN3.RU.md)).
 
+From a source checkout in this fork, one command installs the Linux stack
+and builds/deploys the Gen3 EFI:
+
+```bash
+sudo bash ./install-gen3.sh
+```
+
+Use `--tpc` for the opt-in TPC all-off EFI, `--efi-only` to change only the
+EFI, `--no-efi` for the Linux stack alone, `--rebar-32g` for a 32 GiB BAR1,
+`--fb-20g` for the 20 GiB WPR override, or `--dry-run` to print the plan.
+The source wrapper installs patches 10 and 11, the RM helper, the staged
+trainer, the idle governor and the NVreg options, then deploys the EFI.
+The latest hardware-verified measurements are recorded in the
+[Linux Gen3 guide](docs/LINUX-GEN3.md#full-stock-to-full-unlock-opencl-test).
+
 To build the bundles yourself: `make release` (Linux + Windows
 toolchain needed — see `Makefile`). CI ships them automatically: GitHub
 Actions on every `v*` tag (`.github/workflows/release.yml`), and
@@ -90,6 +105,17 @@ overwriting the pre-OS TPC shadows, and the Gen3 trainer respects per-card
 GPU/upstream `LnkCap` limits (`CAP_LIMIT`). Full procedure, register map,
 rollback and per-card safety rules: [TPC58 guide](docs/TPC58.md)
 ([Russian](docs/TPC58_RU.md)).
+
+Before enabling TPC, read the per-card fuse map without modifying the GPU:
+
+```bash
+python3 linux-gen3/cmp50hx-tpc-diag.py --verbose
+```
+
+Then install/switch the TPC EFI with `sudo bash ./install-gen3.sh --tpc`.
+The repository's `50HXUNLK_TPC58.EFI` and the external NVUU RC6 handoff are
+both accepted by patch 11. A cold boot is required. Values above 60 SM per
+card are experimental upstream and need validation.
 
 ## UEFI compute unlock (working, no kernel patches needed)
 
@@ -218,36 +244,29 @@ benchmark was run. See [`docs/P2P.md`](docs/P2P.md) for setup and limits.
 On a fresh Ubuntu or Debian system with a CMP 50HX (`10de:1e09`) installed:
 
 ```bash
-curl -fsSL https://xrip.github.io/cmp50hx-unlock/install.sh | sudo bash
+git clone https://github.com/REXDEVRU/cmp50hx-unlock.git
+cd cmp50hx-unlock
+sudo bash ./install-gen3.sh
 ```
 
-The installer adds the build tools, installs the NVIDIA `610.43.03` userland
-from the official `.run` package, builds the patched modules for the running
-kernel, installs them with a backup, blacklists `nouveau`, rebuilds and verifies
-the initramfs, and runs `depmod`. It never reboots or unloads a loaded driver.
-It ends with a best-effort live check of the card.
+`install-gen3.sh` installs the build tools and NVIDIA `610.43.03` userland
+from the official `.run` package, builds and installs the patched modules with
+a backup, writes the modprobe options (including the Gen3/TPC registry keys),
+installs the RM helper, the staged `cmp50hx-gen3.service` trainer and the idle
+governor, then builds and deploys the Gen3 EFI payload. It never reboots or
+unloads a loaded driver and ends with a best-effort live check.
 
-The patched driver now applies the PCIe unlock policy itself at first
-device open and kicks the one-shot capability adoption (GSP reverts the
-policy registers right after the driver's boot window, which is why the
-old value-checking gate never fired; re-applying after that one-shot
-revert is stable). The `cmp50hx-gen2` boot service remains as the safety
-net: the driver's own Retrain Link can fail while GSP link management is
-still settling in the first seconds after boot, so the service watches for
-the card's target speed and retrains until the link is at Gen2 x4. Watch
-it with `journalctl -u cmp50hx-gen2 -b`; a `PASS` line means the link is
-at 5.0 GT/s.
+The trainer waits for forced P8, primes the Gen3 target through RM
+`SET_PCIE_SPEED(2)`/`(3)` and runs the policy/root-port retrain. It respects
+per-card GPU/upstream `LnkCap` limits: a Gen2-limited card is reported as
+`CAP_LIMIT` while Gen3-capable cards continue at Gen3. See the
+[Linux PCIe Gen3 guide](docs/LINUX-GEN3.md) for BIOS requirements and
+verification.
 
-**Stuck at Gen1 (2.5 GT/s) after every cold boot?** Check the BIOS first:
-set the GPU slot's **PCIe link speed to Gen2** (not Auto/Gen1). The card
-only keeps its Gen2 capability through GSP boot when the link policy
-registers come up in the Gen2-ready state (`PL_LINK_RATE` bit 20 clear),
-and that bit is hardware-controlled — no driver or EFI write can change
-it (proven on an X79 host 2026-09-17: with the BIOS slot set to Gen2 the
-same patch stack trains 5.0 GT/s on every cold boot; without it, nothing
-OS-side could recover Gen2 after a real power-off). The dmesg tell is
-`CMP50_GEN2: POLICY_PASS phase=post-booter … PL=00340032` (bit 20 set =
-locked) versus `PL=00240032` (Gen2 will stick).
+Useful wrapper options: `--tpc` (opt-in TPC all-off EFI), `--efi-only` (change
+only EFI), `--no-efi` (Linux stack only), `--rebar-32g`, `--fb-20g`, and
+`--dry-run`. For the Linux stack alone you can also run
+`sudo bash install.sh --idle-governor`.
 
 When the installer prints `PASS_CMP_INITRAMFS`, reboot to load the patched
 module at boot:
@@ -271,7 +290,8 @@ Notes:
 - The build downloads the NVIDIA source archive and the `.run` package into
   `/opt/cmp50hx-unlock/cache`; re-runs reuse them.
 - Real RT execution stays impossible; this unlocks full SM/Tensor speed, the
-  16 GiB BAR1, and PCIe Gen2 (see [`docs/CMP50HX.md`](docs/CMP50HX.md)). The
+  16 GiB BAR1, Gen3 where the GPU/upstream support it, and optional TPC SMs
+  (see [`docs/CMP50HX.md`](docs/CMP50HX.md)). The
   five-library user-space audit and the negative forced-compiler comparison are
   in
   [`docs/CMP50HX-SHARED-OBJECT-AUDIT.md`](docs/CMP50HX-SHARED-OBJECT-AUDIT.md).

@@ -2,7 +2,7 @@
 # CMP 50HX (10de:1e09) all-feature installer for
 # Ubuntu/Debian. The card is auto-detected; force it with --card.
 #
-#   curl -fsSL https://raw.githubusercontent.com/xrip/cmp50hx-unlock/master/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/REXDEVRU/cmp50hx-unlock/master/install.sh | sudo bash
 #
 # Options:
 #   --card cmp50hx           force the card instead of auto-detecting
@@ -11,14 +11,19 @@
 #   --rebar-32g              ask for a 32 GiB BAR1 instead of the default 16 GiB
 #                            (selector 9; needs a host that can place the window)
 #
+# This script installs the Linux kernel/user-space stack only.  For the
+# complete source install (Linux stack + Gen3 EFI, optional --tpc EFI) run
+# "sudo bash ./install-gen3.sh" from a repository checkout.
+#
 # What it does, in order:
 #   1. detects the card (or takes --card cmp50hx)
 #   2. installs build tools and kernel headers
 #   3. installs the NVIDIA 610.43.03 userland from the official .run package
 #   4. builds the patched kernel modules for the running kernel (build.sh)
-#   5. installs the modules with a backup of any previous ones, runs depmod
-#   6. installs the optional idle governor unit, enabled only with
-#      --idle-governor
+#   5. installs the modules with a backup of any previous ones, writes the
+#      Gen3/TPC modprobe options and runs depmod
+#   6. installs the RM helper, staged cmp50hx-gen3.service trainer (Gen2
+#      service disabled) and builds the idle governor, enabled for Gen3
 #   7. installs the cmp-tune profile tuning utility
 #   8. best-effort live check of the card
 #   9. rebuilds and verifies the initramfs for the running kernel
@@ -30,7 +35,7 @@ set -Eeuo pipefail
 readonly driver_version="610.43.03"
 # CMP_REPO_TARBALL overrides the download URL; CMP_LOCAL_REPO_DIR (set by the
 # release .run payload) copies that tree instead of downloading anything.
-readonly repo_tarball="${CMP_REPO_TARBALL:-https://github.com/xrip/cmp50hx-unlock/archive/refs/heads/master.tar.gz}"
+readonly repo_tarball="${CMP_REPO_TARBALL:-https://github.com/REXDEVRU/cmp50hx-unlock/archive/refs/heads/master.tar.gz}"
 readonly local_repo_dir="${CMP_LOCAL_REPO_DIR:-}"
 readonly nvidia_run_url="https://us.download.nvidia.com/XFree86/Linux-x86_64/${driver_version}/NVIDIA-Linux-x86_64-${driver_version}.run"
 # SHA-256 of the .run package above, pinned from the official download.
