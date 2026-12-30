@@ -169,7 +169,7 @@ device; do not assume that one successful `[tpcall]` covers every GPU.
 For TPC on every card, use [nv-uefi-unlocker
 (NVUU)](https://github.com/physicsdolphin/nv-uefi-unlocker) `v2.3.0-rc6`,
 which processes all detected CMP 50HX cards in one boot. This is the loader
-used in the three-card combined TPC + Gen3 validation above. The same
+used in the three-card combined TPC + Gen3 validation. The same
 patched `610.43.03` stack with patch 11 (`cmp50_preunlocked_handoff=1`)
 accepts its open-gate handoff. Build a TU10x layout with the 12-write
 `all-gates` golden (required for TPC):
@@ -226,10 +226,11 @@ override for intentionally testing the single-GPU EFI on such a host.
 - This build clears **all healthy `[OFF]` TPCs** in one boot, adaptively
   across all six GPCs, so it works on both verified cards without
   recompilation (58 SM on card A, 60 SM on card B). Card A's four healthy
-  `[OFF]` TPCs would theoretically allow 64 SM, but the highest
-  independently verified CMP 50HX result is 60 SM (`xrip` / NVUU RC6) —
-  treat anything above 60 as experimental and validate with `ssdiag` and a
-  compute stress test.
+  `[OFF]` TPCs would theoretically allow 64 SM, but the highest result
+  independently verified upstream is 60 SM (`xrip` / NVUU RC6); the
+  multi-GPU test above observed 62/66 SM, but treat anything above 60 as
+  experimental and validate with `ssdiag`, a compute stress test and longer
+  runtime checks.
 - **Whole-GPC** topology refresh is *not* implemented here: `GR_TOPO` /
   `RING_ENUM_GPC` are reset/DevInit-latched and require the two-pass PCIe
   FLR path (see `physicsdolphin/nv-uefi-unlocker` v2.3.0-rc7, issue #415,

@@ -168,7 +168,7 @@ RESULT` в `50hx_log.txt` и CUDA `multiProcessorCount` для каждого у
 Чтобы включить TPC на всех картах, используй [nv-uefi-unlocker
 (NVUU)](https://github.com/physicsdolphin/nv-uefi-unlocker) `v2.3.0-rc6`: он
 обрабатывает все обнаруженные CMP 50HX за одну загрузку. Именно этот
-загрузчик использован в трёхкарточной проверке TPC + Gen3 выше. Патченный
+загрузчик использован в трёхкарточной проверке TPC + Gen3. Патченный
 стек `610.43.03` с патчем 11 (`cmp50_preunlocked_handoff=1`) принимает его
 handoff с открытыми гейтами. Собери раскладку TU10x с 12-записным golden
 `all-gates` (он нужен для TPC):
@@ -227,8 +227,9 @@ printf '\r\ntpc_unlock = all-off\r\nquadro = false\r\n' >> usbroot/tx.ini
   всем шести GPC, поэтому работает на обеих проверенных картах без
   пересборки (58 SM на карте A, 60 SM на карте B). У карты A теоретически
   4 здоровых `[OFF]` TPC → до 64 SM, но максимальный независимо подтверждённый
-  результат на CMP 50HX — 60 SM (`xrip` / NVUU RC6); всё выше 60 считать
-  экспериментальным и проверять `ssdiag` + compute-стрессом.
+  upstream результат — 60 SM (`xrip` / NVUU RC6); multi-GPU-тест выше показал
+  62/66 SM, но всё выше 60 считать экспериментальным и проверять `ssdiag`,
+  compute-стрессом и более длительным прогоном.
 - **Целый GPC** здесь не поднимается: `GR_TOPO` / `RING_ENUM_GPC` фиксируются
   при reset/DevInit и требуют двухпроходного PCIe FLR (см.
   `physicsdolphin/nv-uefi-unlocker` v2.3.0-rc7, issue #415, подтверждено
