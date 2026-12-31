@@ -1,4 +1,4 @@
-Русская версия: [README.RU.md](README.RU.md) · [20 GB guide](docs/20GB.md) · [20 GB guide (RU)](docs/20GB_RU.md) · [Linux Gen3 guide](docs/LINUX-GEN3.md) · [Linux Gen3 guide (RU)](docs/LINUX-GEN3.RU.md) · [+2 SM / 58 SM guide](docs/TPC58.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [NVDEC/NVENC guide](docs/NVDEC_NVENC_UNLOCK.md)
+Русская версия: [README.RU.md](README.RU.md) · [20 GB guide](docs/20GB.md) · [20 GB guide (RU)](docs/20GB_RU.md) · [Linux Gen3 guide](docs/LINUX-GEN3.md) · [Linux Gen3 guide (RU)](docs/LINUX-GEN3.RU.md) · [+2 SM / 58 SM guide](docs/TPC58.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [NVDEC/NVENC guide](docs/NVDEC_NVENC_UNLOCK.md) · [RT guide](docs/RT_UNLOCK.md)
 
 # CMP 50HX 610.43.03 unlock guide
 
@@ -23,7 +23,7 @@ may predate the unified Linux installer and codec activation described here:
 Both bundles deliver the UEFI compute unlock (proven live, FP32 31.7×
 and DP4A 28.4× over the locked stock driver — see [A/B matrix](efi-unlock/runs/20260910-ab-stock-vs-efi.md)).
 The Linux bundle built from this tree additionally provisions NVUU all-gates
-and the codec stage by default; the Windows bundle still carries the standard
+and the codec+RT second stage by default; the Windows bundle still carries the standard
 EFI.
 **No kernel patches required** for the compute unlock. PCIe Gen2 is not
 attempted pre-OS (issue #25: the pre-OS retrain hung some Intel X99/X299
@@ -65,11 +65,11 @@ sudo bash ./install.sh
 By default it installs patches 10 and 11, the RM helper, the staged trainer,
 the idle-governor unit (enabled only with `--idle-governor`), and the NVreg
 options, then provisions NVUU RC6 TU10x
-all-gates (`tpc_unlock = all-off`, `quadro = false`) and the NVDEC/NVENC codec
-stage. Use `--repo-efi` to build/deploy the repository EFI instead of NVUU
+all-gates (`tpc_unlock = all-off`, `quadro = false`) and the NVDEC/NVENC + RT/TTU
+second stage. Use `--repo-efi` to build/deploy the repository EFI instead of NVUU
 (standard, or `--tpc` for the single-GPU `50HXUNLK_TPC58.EFI`), `--efi-only`
-to update only EFI/NVUU/codec, `--no-efi` for the Linux stack alone,
-`--no-codec` to leave the chain at the Ubuntu shim, `--rebar-32g` for a 32 GiB
+to update only EFI/NVUU/codec+RT, `--no-efi` for the Linux stack alone,
+`--no-codec` to leave the chain at the Ubuntu shim (disables codecs and RT), `--rebar-32g` for a 32 GiB
 BAR1, `--fb-20g` for the 20 GiB WPR hint, or `--dry-run` to print the plan.
 The latest hardware-verified measurements are recorded in the
 [Linux Gen3 guide](docs/LINUX-GEN3.md#full-stock-to-full-unlock-opencl-test).
@@ -135,7 +135,7 @@ and need validation. The repository EFI applies TPC to the first detected CMP
 [Multi-GPU hosts](docs/TPC58.md#multi-gpu-hosts)), and verify CUDA
 `multiProcessorCount` on each device.
 
-## Optional NVDEC/NVENC activation (production-verified)
+## NVDEC/NVENC and RT/TTU activation (production-verified)
 
 **Done and verified on a three-GPU CMP 50HX production host.** A separate
 second-stage EFI in [`codec-fuse/`](codec-fuse/README.md) is built and
@@ -164,17 +164,40 @@ NVENC 1080p60 H.264/HEVC reached 268.6/287.7 fps per GPU versus CPU
 HEVC 4K30 Main 10, with three-GPU aggregates of 1874.8 and 835.3 fps.
 
 The default one-click install provisions NVUU all-gates, builds and installs
-the codec EFI, saves `tx.ini.bak-pre-codec`, and points `chain_target` at the
-codec stage. `--no-codec` leaves the chain at the Ubuntu shim; `--repo-efi`
-skips codec because the repository EFI does not open the NVUU all-gates state;
-`--efi-only` updates only EFI/NVUU/codec. TU102 contains one NVDEC0 and one
-NVENC0, and both are enabled; the Ubuntu shim path is assumed. Install or
-update and verify after reboot:
+the codec+RT EFI, saves `tx.ini.bak-pre-codec`, and points `chain_target` at the
+codec+RT stage. `--no-codec` leaves the chain at the Ubuntu shim; `--repo-efi`
+skips the second stage because the repository EFI does not open the NVUU
+all-gates state; `--efi-only` updates only EFI/NVUU/codec+RT. TU102 contains
+one NVDEC0 and one NVENC0, and both are enabled; the Ubuntu shim path is
+assumed. The same EFI also enables the hardware RT/TTU engines after the
+codec guard succeeds, by writing `OPT_SM_TTU_EN` (`0x21168`) to `1` after
+NVUU's Row-0/1 fuse re-sense. The RT write is fail-closed, verified by
+readback, survives normal reboots, and is exercised by controlled Vulkan
+ray-query tests and official Blender Benchmark 4.2.0 OptiX measurements; see
+[docs/RT_UNLOCK.md](docs/RT_UNLOCK.md).
+
+RT performance (Blender Benchmark 4.2.0, OptiX, scenes `monster`, `junkshop`,
+`classroom`; Score = sum of samples/min):
+
+| Configuration | Score | vs RTX 2080 Ti |
+|---|---:|---:|
+| CMP 50 HX, 170 W default (median of 6 runs, 2 per GPU) | 2655.42 | 94.9% |
+| CMP 50 HX, 225 W maximum (median of 3 runs) | 2783.91 | 99.5% |
+| RTX 2080 Ti, public Blender Open Data median, 111 results | 2798.31 | 100% |
+
+The 2080 Ti row is an external reference, not a same-host measurement; the
+public median is not normalized by power limit (reference VBIOS: 250 W target,
+280 W maximum). The 225 W CMP run was temporary and the cards were restored to
+170 W. Full conditions and reproduction: [docs/RT_UNLOCK.md](docs/RT_UNLOCK.md)
+and [`tools/rt-bench/`](tools/rt-bench/README.md).
+
+Install or update and verify after reboot:
 
 ```bash
 sudo bash ./install.sh
 sudo reboot
 sudo bash /opt/cmp50hx-unlock/codec-fuse/verify.sh --functional
+sudo bash /opt/cmp50hx-unlock/tools/rt-bench/verify.sh
 ```
 
 Full mechanism, register map, validation results, and limits:
@@ -318,7 +341,7 @@ sudo bash ./install.sh
 patched modules with a backup, writes the modprobe options (including the
 Gen3/TPC registry keys), installs the RM helper, the staged
 `cmp50hx-gen3.service` trainer and the idle governor, then provisions NVUU
-RC6 TU10x all-gates, builds/installs the codec second stage and creates the
+RC6 TU10x all-gates, builds/installs the codec+RT second stage and creates the
 NVUU boot entry. It never reboots or unloads a loaded driver and ends with a
 best-effort live check.
 
@@ -331,7 +354,7 @@ verification.
 
 Useful options: `--repo-efi` (use the repository EFI instead of NVUU; with
 `--tpc` build the single-GPU TPC58 EFI), `--no-codec`, `--efi-only`
-(EFI/NVUU/codec only), `--no-efi` (Linux stack only), `--rebar-32g`,
+(EFI/NVUU/codec+RT only), `--no-efi` (Linux stack only), `--rebar-32g`,
 `--fb-20g`, and `--dry-run`. For the Linux stack alone use
 `sudo bash ./install.sh --no-efi --idle-governor`.
 
@@ -356,11 +379,12 @@ Notes:
 - Ubuntu, Debian, and their derivatives work; Linux Mint is tested.
 - The build downloads the NVIDIA source archive and the `.run` package into
   `/opt/cmp50hx-unlock/cache`; re-runs reuse them.
-- Real RT execution stays impossible; this unlocks full SM/Tensor speed, the
-  16 GiB BAR1, Gen3 where the GPU/upstream support it, and optional TPC SMs
-  (see [`docs/CMP50HX.md`](docs/CMP50HX.md)). The
-  five-library user-space audit and the negative forced-compiler comparison are
-  in
+- This unlocks full SM/Tensor speed, the 16 GiB BAR1, Gen3 where the
+  GPU/upstream support it, optional TPC SMs, NVDEC/NVENC, and hardware RT/TTU
+  (see [`docs/RT_UNLOCK.md`](docs/RT_UNLOCK.md) and
+  [`docs/CMP50HX.md`](docs/CMP50HX.md)). The five-library user-space audit and
+  the negative forced-compiler comparison are historical pre-activation
+  research in
   [`docs/CMP50HX-SHARED-OBJECT-AUDIT.md`](docs/CMP50HX-SHARED-OBJECT-AUDIT.md).
 
 ## Optional userspace pipeline-bind patch
@@ -371,8 +395,10 @@ Vulkan pipeline-bind delay. It scans and patches exactly two byte-pattern
 matches, never overwrites `/usr/lib`, and includes a native ELF launcher that
 uses the system loader's `--library-path` without setting `LD_LIBRARY_PATH`.
 This is based on the research in [Cyridd/cmpunlocker](https://github.com/Cyridd/cmpunlocker)
-and is separate from the kernel-module unlock. It does not prove an RT-core or
-general shader unlock.
+and is separate from the kernel-module unlock. The userspace patch itself does
+not activate RT cores or perform a general shader unlock; hardware RT is
+enabled by the second-stage fuse write described in
+[`docs/RT_UNLOCK.md`](docs/RT_UNLOCK.md).
 
 The separate eglcore RT-capability study is summarized in
 [`docs/CMP50HX.md`](docs/CMP50HX.md#eglcore-class-and-rt-exposure-map). It maps
@@ -380,7 +406,10 @@ the exact extension records, the `RT_CORE_COUNT && profile 0x0e3595` gate,
 compiler consumers, validation-only environment/profile control, RT task
 priority defaults, and the read-only live enumeration. These userspace paths
 are already open on the tested card except for extensions with additional
-class/state conditions; none makes the SM accept the faulting ray instruction.
+class/state conditions; none of those user-space paths made the pre-activation
+SM accept the faulting ray instruction. Hardware RT is enabled separately by
+the second-stage fuse write described in
+[`docs/RT_UNLOCK.md`](docs/RT_UNLOCK.md).
 
 ## Idle power: optional governor
 
@@ -670,9 +699,12 @@ RT cores are executable.”
 - **I:** the open GSP IDB cannot prove this host Linux C hunk. It is the wrong
   binary for that claim, so the correct IDA result is **not applicable**, not a
   guessed firmware match.
-- **L:** the verifier reports `3584` CUDA, `448` Tensor, and `56` RT cores, while
-  the project’s RT tests still fail at SM decode because of the physical RT
-  fuse. This is a report/API result only.
+- **L:** at the time of this patch's audit the verifier reported `3584` CUDA,
+  `448` Tensor, and `56` RT cores while RT tests still failed at SM decode
+  because the physical RT fuse was off. The production second-stage EFI now
+  enables the RT/TTU fuse shadow after NVUU's Row-0/1 re-sense; the host count
+  patch remains a reporting/API value only. See
+  [`docs/RT_UNLOCK.md`](docs/RT_UNLOCK.md).
 
 ## 3. `03-cmp50-rebar.patch`
 

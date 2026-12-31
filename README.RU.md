@@ -1,6 +1,6 @@
 # Руководство по разблокировке CMP 50HX 610.43.03
 
-[Инструкция для 20 ГБ](docs/20GB_RU.md) · [English 20 GB guide](docs/20GB.md) · [Linux Gen3 (RU)](docs/LINUX-GEN3.RU.md) · [Linux Gen3 (EN)](docs/LINUX-GEN3.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [+2 SM / 58 SM (EN)](docs/TPC58.md) · [Активация NVDEC/NVENC (EN)](docs/NVDEC_NVENC_UNLOCK.md)
+[Инструкция для 20 ГБ](docs/20GB_RU.md) · [English 20 GB guide](docs/20GB.md) · [Linux Gen3 (RU)](docs/LINUX-GEN3.RU.md) · [Linux Gen3 (EN)](docs/LINUX-GEN3.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [+2 SM / 58 SM (EN)](docs/TPC58.md) · [Активация NVDEC/NVENC (EN)](docs/NVDEC_NVENC_UNLOCK.md) · [Активация RT (EN)](docs/RT_UNLOCK.md)
 
 Этот репозиторий собирает и устанавливает патченные открытые модули ядра
 NVIDIA `610.43.03` для CMP 50HX (TU102). В руководстве описаны патчи
@@ -24,7 +24,7 @@ NVIDIA `610.43.03` для CMP 50HX (TU102). В руководстве описа
 на железе: FP32 31.7× и DP4A 28.4× относительно залоченного стокового
 драйвера — см. [A/B-матрицу](efi-unlock/runs/20260910-ab-stock-vs-efi.md)).
 Linux-архив, собранный из этого дерева, по умолчанию дополнительно разворачивает NVUU all-gates и
-codec-этап; Windows-архив по-прежнему несёт штатный EFI.
+codec+RT-этап; Windows-архив по-прежнему несёт штатный EFI.
 **Патчи ядра не нужны.** В Windows установщик
 также выставляет `EnableGpuFirmware=1`, чтобы состояние EFI дожило до
 драйвера ОС. На Linux `.run` автоматически собирает и устанавливает
@@ -57,10 +57,10 @@ sudo bash ./install.sh
 По умолчанию скрипт ставит патчи 10/11, RM-хелпер, тренер, unit idle governor
 (включается только с `--idle-governor`) и NVreg-опции, затем разворачивает
 NVUU RC6 TU10x all-gates
-(`tpc_unlock = all-off`, `quadro = false`) и codec-этап NVDEC/NVENC.
+(`tpc_unlock = all-off`, `quadro = false`) и codec+RT-этап NVDEC/NVENC/TTU.
 `--repo-efi` включает EFI репозитория вместо NVUU (обычный, либо с `--tpc`
 single-GPU `50HXUNLK_TPC58.EFI`), `--efi-only` обновляет только
-EFI/NVUU/codec, `--no-efi` ставит только Linux-стек, `--no-codec` оставляет
+EFI/NVUU/codec+RT, `--no-efi` ставит только Linux-стек, `--no-codec` оставляет
 `chain_target` на Ubuntu shim, `--rebar-32g` запрашивает BAR1 32 ГиБ,
 `--fb-20g` передаёт подсказку для 20 ГиБ WPR latch, `--dry-run` показывает
 план. Свежие измерения записаны в
@@ -120,7 +120,7 @@ python3 linux-gen3/cmp50hx-tpc-diag.py --verbose
 [Хосты с несколькими GPU](docs/TPC58_RU.md#хосты-с-несколькими-gpu)), и
 проверяй CUDA `multiProcessorCount` на каждом устройстве.
 
-## Опционально: активация NVDEC/NVENC (проверено в продакшене)
+## Активация NVDEC/NVENC и RT/TTU (проверено в продакшене)
 
 **Выполнено и проверено на продакшен-хосте с тремя CMP 50HX.** Второй
 EFI-этап из [`codec-fuse/`](codec-fuse/README.md) собирается и ставится
@@ -150,17 +150,40 @@ CPU; NVDEC без выгрузки кадров — 702.7 fps H.264 1080p60 и 3
 4K30 Main 10, три GPU суммарно — 1874.8 и 835.3 fps.
 
 Установка по умолчанию сама разворачивает NVUU all-gates, собирает и ставит
-codec EFI, сохраняет `tx.ini.bak-pre-codec` и переводит `chain_target` на
-codec-этап. `--no-codec` оставляет цепочку на Ubuntu shim; `--repo-efi`
-пропускает codec (EFI репозитория не открывает NVUU all-gates); `--efi-only`
-обновляет только EFI/NVUU/codec. На TU102 есть один NVDEC0 и один NVENC0,
-и оба включаются; предполагается путь Ubuntu shim. Установка/обновление и
-проверка после перезагрузки:
+codec+RT EFI, сохраняет `tx.ini.bak-pre-codec` и переводит `chain_target` на
+codec+RT-этап. `--no-codec` оставляет цепочку на Ubuntu shim; `--repo-efi`
+пропускает второй этап (EFI репозитория не открывает NVUU all-gates); `--efi-only`
+обновляет только EFI/NVUU/codec+RT. На TU102 есть один NVDEC0 и один NVENC0,
+и оба включаются; предполагается путь Ubuntu shim. Тот же EFI после успешной
+проверки кодеков включает аппаратные RT/TTU-ядра записью
+`OPT_SM_TTU_EN` (`0x21168`) = `1` после Row-0/1 re-sense в NVUU; запись
+fail-closed, подтверждается readback, переживает перезагрузки и проверена
+Vulkan ray-query тестами и официальным Blender Benchmark 4.2.0 OptiX. Детали,
+доказательства и сравнение с RTX 2080 Ti — в
+[`docs/RT_UNLOCK.md`](docs/RT_UNLOCK.md).
+
+Производительность RT (Blender Benchmark 4.2.0, OptiX, сцены `monster`,
+`junkshop`, `classroom`; Score — сумма samples/min):
+
+| Конфигурация | Score | Относительно RTX 2080 Ti |
+|---|---:|---:|
+| CMP 50 HX, 170 Вт по умолчанию (медиана 6 прогонов, по 2 на GPU) | 2655.42 | 94.9% |
+| CMP 50 HX, 225 Вт максимум (медиана 3 прогонов) | 2783.91 | 99.5% |
+| RTX 2080 Ti, публичная медиана Blender Open Data, 111 результатов | 2798.31 | 100% |
+
+Строка 2080 Ti — внешний референс, а не локальный замер; публичная медиана не
+нормализована по лимиту мощности (эталонный VBIOS: 250 Вт target, 280 Вт
+максимум). Режим 225 Вт был временным, затем лимит возвращён на 170 Вт.
+Условия и воспроизведение: [`docs/RT_UNLOCK.md`](docs/RT_UNLOCK.md) и
+[`tools/rt-bench/`](tools/rt-bench/README.md).
+
+Установка/обновление и проверка после перезагрузки:
 
 ```bash
 sudo bash ./install.sh
 sudo reboot
 sudo bash /opt/cmp50hx-unlock/codec-fuse/verify.sh --functional
+sudo bash /opt/cmp50hx-unlock/tools/rt-bench/verify.sh
 ```
 
 Полный механизм, карта регистров, результаты проверок и ограничения:
@@ -296,7 +319,7 @@ sudo bash ./install.sh
 ставит патченные модули с резервной копией, записывает опции modprobe (включая
 Gen3/TPC-параметры), устанавливает RM-хелпер, пошаговый
 `cmp50hx-gen3.service` и idle-governor, затем разворачивает NVUU RC6 TU10x
-all-gates, собирает/устанавливает codec-этап и создаёт загрузочную запись
+all-gates, собирает/устанавливает codec+RT-этап и создаёт загрузочную запись
 NVUU. Он не перезагружает систему и не выгружает загруженный драйвер, в конце
 выполняет best-effort проверку карты.
 
@@ -308,7 +331,7 @@ per-card лимиты `LnkCap` GPU и upstream: Gen2-ограниченная к
 [руководстве по Gen3 в Linux](docs/LINUX-GEN3.RU.md).
 
 Полезные опции: `--repo-efi` (EFI репозитория вместо NVUU; с `--tpc` —
-single-GPU TPC58 EFI), `--no-codec`, `--efi-only` (только EFI/NVUU/codec),
+single-GPU TPC58 EFI), `--no-codec`, `--efi-only` (только EFI/NVUU/codec+RT),
 `--no-efi` (только Linux-стек), `--rebar-32g`, `--fb-20g` и `--dry-run`.
 Только Linux-стек ставится командой
 `sudo bash ./install.sh --no-efi --idle-governor`.
@@ -334,9 +357,9 @@ sudo reboot
   `10de:1e09` выводится только предупреждение.
 - При сборке архив исходников NVIDIA и пакет `.run` загружаются в
   `/opt/cmp50hx-unlock/cache`; повторные запуски используют их повторно.
-- Настоящее выполнение RT по-прежнему невозможно; этот патч открывает полную
-  скорость SM/Tensor, BAR1 размером 16 ГиБ, Gen3 там, где его поддерживают
-  GPU/upstream, и дополнительные TPC-SM (см.
+- Проект открывает полную скорость SM/Tensor, BAR1 размером 16 ГиБ, Gen3 там,
+  где его поддерживают GPU/upstream, дополнительные TPC-SM, NVDEC/NVENC и
+  аппаратные RT/TTU (см. [`docs/RT_UNLOCK.md`](docs/RT_UNLOCK.md) и
   [`docs/CMP50HX.md`](docs/CMP50HX.md)).
 
 ## Необязательный userspace-патч pipeline bind
@@ -347,8 +370,9 @@ Vulkan pipeline bind на CMP50HX. Инструмент ищет ровно дв
 шаблона, не изменяет `/usr/lib` и содержит launcher для native ELF, который
 использует `--library-path` системного загрузчика без `LD_LIBRARY_PATH`.
 Решение основано на исследовании [Cyridd/cmpunlocker](https://github.com/Cyridd/cmpunlocker)
-и не заменяет патчи модуля ядра. RT-core и общий unlock шейдеров этим не
-доказаны.
+и не заменяет патчи модуля ядра. Этот userspace-патч не активирует RT и не
+делает общий unlock шейдеров; аппаратный RT включается отдельной fuse-shadow
+записью второго EFI-этапа, см. [`docs/RT_UNLOCK.md`](docs/RT_UNLOCK.md).
 
 ## Потребление в простое: необязательный регулятор
 
@@ -644,9 +668,11 @@ CMP50 и устанавливает `NV2080_CTRL_GR_INFO_INDEX_RT_CORE_COUNT` в
   Это неподходящий бинарный файл для такого утверждения, поэтому правильный
   результат IDA — **не применимо**, а не предположительное совпадение
   прошивки.
-- **L:** проверяющая программа сообщает `3584` CUDA-, `448` Tensor- и `56`
-  RT-ядер, а RT-тесты проекта всё ещё завершаются ошибкой на декодировании SM
-  из-за физического RT-фьюза. Это только результат отчётности/API.
+- **L:** на момент аудита этого патча проверяющая программа сообщала `3584`
+  CUDA-, `448` Tensor- и `56` RT-ядер, а RT-тесты ещё падали на декодировании
+  SM из-за выключенного RT-фьюза. Сейчас production-этап второго EFI включает
+  RT/TTU после Row-0/1 re-sense в NVUU; хост-патч счётчика остаётся только
+  отчётностью/API. См. [`docs/RT_UNLOCK.md`](docs/RT_UNLOCK.md).
 
 ## 3. `03-cmp50-rebar.patch`
 
