@@ -40,6 +40,9 @@ build:linux-efi:
     - sha256sum 50HXUNLK.EFI | tee 50HXUNLK.EFI.sha256
     - bash ./build.sh --tpc58
     - sha256sum 50HXUNLK_TPC58.EFI | tee 50HXUNLK_TPC58.EFI.sha256
+    - cd ../codec-fuse
+    - bash ./build.sh
+    - sha256sum 50HXCODEC.EFI | tee 50HXCODEC.EFI.sha256
   artifacts:
     paths:
       - efi-unlock/50HXUNLK.EFI
@@ -59,17 +62,17 @@ package:linux:
     - |
       set -eux
       STAGE="$PWD/.stage-linux"
-      rm -rf "$STAGE" && mkdir -p "$STAGE/linux"
-      cp efi-unlock/50HXUNLK.EFI "$STAGE/"
-      cp efi-unlock/50HXUNLK.EFI.sha256 "$STAGE/"
-      cp efi-unlock/50HXUNLK_TPC58.EFI "$STAGE/"
-      cp efi-unlock/50HXUNLK_TPC58.EFI.sha256 "$STAGE/"
+      rm -rf "$STAGE" && mkdir -p "$STAGE"
+      cp efi-unlock/50HXUNLK_TPC58.EFI "$STAGE/" 2>/dev/null || true
+      cp efi-unlock/50HXUNLK_TPC58.EFI.sha256 "$STAGE/" 2>/dev/null || true
       # also expose as job artifacts for the release job
       cp efi-unlock/50HXUNLK_TPC58.EFI efi-unlock/50HXUNLK_TPC58.EFI.sha256 "$PWD/"
-      cp efi-unlock/install-linux.sh "$STAGE/install.sh"
-      cp efi-unlock/README.md "$STAGE/README.md"
-      cp install.sh build.sh install-initramfs.sh "$STAGE/linux/"
-      cp -r patches cmp50hx linux-gen3 idle-governor tuning verify "$STAGE/linux/"
+      cp install.sh build.sh install-initramfs.sh LICENSE README.md README.RU.md "$STAGE/"
+      cp -r patches cmp50hx linux-gen3 idle-governor tuning verify efi-unlock codec-fuse docs "$STAGE/"
+      rm -f "$STAGE"/efi-unlock/*.o "$STAGE"/efi-unlock/*.so \
+            "$STAGE"/efi-unlock/*.EFI "$STAGE"/efi-unlock/*.EFI.sha256 \
+            "$STAGE"/codec-fuse/*.o "$STAGE"/codec-fuse/*.so \
+            "$STAGE"/codec-fuse/50HXCODEC.EFI "$STAGE"/codec-fuse/50HXCODEC.EFI.sha256
       tar -C "$STAGE" -czf cmp50hx-unlock-linux.tar.gz .
       sha256sum cmp50hx-unlock-linux.tar.gz > cmp50hx-unlock-linux.tar.gz.sha256
     - |
@@ -88,11 +91,18 @@ package:linux:
       diff <(sha256sum < "$D/payload.tar.gz" | cut -d' ' -f1) \
            <(cut -d' ' -f1 cmp50hx-unlock-linux.tar.gz.sha256)
       tar -tzf "$D/payload.tar.gz" | grep -x './install.sh'
-      tar -tzf "$D/payload.tar.gz" | grep -x './50HXUNLK.EFI'
-      tar -tzf "$D/payload.tar.gz" | grep -x './linux/install.sh'
-      tar -tzf "$D/payload.tar.gz" | grep -x './linux/build.sh'
-      tar -tzf "$D/payload.tar.gz" | grep -x './linux/linux-gen3/cmp50hx-gen3-train'
-      tar -tzf "$D/payload.tar.gz" | grep -x './linux/patches/cmp50hx/10-cmp50-early-gen3-retrain.patch'
+      tar -tzf "$D/payload.tar.gz" | grep -x './build.sh'
+      tar -tzf "$D/payload.tar.gz" | grep -x './efi-unlock/build.sh'
+      tar -tzf "$D/payload.tar.gz" | grep -x './codec-fuse/codec_clear_efi.c'
+      tar -tzf "$D/payload.tar.gz" | grep -x './codec-fuse/build.sh'
+      tar -tzf "$D/payload.tar.gz" | grep -x './linux-gen3/cmp50hx-gen3-train'
+      tar -tzf "$D/payload.tar.gz" | grep -x './patches/cmp50hx/10-cmp50-early-gen3-retrain.patch'
+      ! tar -tzf "$D/payload.tar.gz" | grep -qx './install-gen3.sh'
+      ! tar -tzf "$D/payload.tar.gz" | grep -qx './linux/install.sh'
+      mkdir -p "$D/x" && tar -xzf "$D/payload.tar.gz" -C "$D/x"
+      bash -n "$D/x/install.sh" "$D/x/build.sh" "$D/x/codec-fuse/build.sh" \
+              "$D/x/efi-unlock/build.sh" "$D/x/linux-gen3/cmp50hx-gen3-train"
+      bash "$D/x/install.sh" --dry-run >/dev/null
       rm -rf "$D"
   artifacts:
     paths:
@@ -172,11 +182,17 @@ release:gitlab:
       Linux — download cmp50hx-unlock-linux.run, then:
           chmod +x cmp50hx-unlock-linux.run && sudo ./cmp50hx-unlock-linux.run
 
+      The Linux payload has one root install.sh (install-gen3.sh removed).
+      Default: Linux stack + NVUU v2.3.0-rc6 all-gates (TPC all-off,
+      quadro=false) + NVDEC0/NVENC0 codec stage + boot entry. Options:
+      --no-efi, --efi-only, --no-codec, --repo-efi, --tpc, --rebar-32g,
+      --fb-20g, --allow-single-gpu-tpc, --dry-run.
+
       Windows — download cmp50hx-unlock-windows.zip, unzip, then:
           right-click 50HXInstaller.exe -> Run as administrator -> Install
 
-      Both ship the same UEFI compute unlock (FP32 31.7x / DP4A 28.4x over
-      the locked stock driver, zero Xid; A/B matrix:
+      Windows still ships the standard UEFI compute unlock (FP32 31.7x /
+      DP4A 28.4x over the locked stock driver, zero Xid; A/B matrix:
       efi-unlock/runs/20260910-ab-stock-vs-efi.md).
 
       New in v1.4.0 — opt-in 50HXUNLK_TPC58.EFI asset (TPC all-off across 6

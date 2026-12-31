@@ -1,6 +1,6 @@
 # Руководство по разблокировке CMP 50HX 610.43.03
 
-[Инструкция для 20 ГБ](docs/20GB_RU.md) · [English 20 GB guide](docs/20GB.md) · [Linux Gen3 (RU)](docs/LINUX-GEN3.RU.md) · [Linux Gen3 (EN)](docs/LINUX-GEN3.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [+2 SM / 58 SM (EN)](docs/TPC58.md)
+[Инструкция для 20 ГБ](docs/20GB_RU.md) · [English 20 GB guide](docs/20GB.md) · [Linux Gen3 (RU)](docs/LINUX-GEN3.RU.md) · [Linux Gen3 (EN)](docs/LINUX-GEN3.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [+2 SM / 58 SM (EN)](docs/TPC58.md) · [Активация NVDEC/NVENC (EN)](docs/NVDEC_NVENC_UNLOCK.md)
 
 Этот репозиторий собирает и устанавливает патченные открытые модули ядра
 NVIDIA `610.43.03` для CMP 50HX (TU102). В руководстве описаны патчи
@@ -8,18 +8,24 @@ NVIDIA `610.43.03` для CMP 50HX (TU102). В руководстве описа
 
 ## Установка в одну команду
 
-Скачайте последний релиз со страницы [GitHub Releases](../../releases/latest) —
-по одному файлу на ОС, одна команда для разблокировки:
+Текущее дерево исходников ставится единым установщиком [`install.sh`](install.sh)
+ниже. Релизные `.run` архивы, собранные из этого дерева (локально через
+`make release` или workflow по тегу), содержат тот же скрипт и полное дерево
+репозитория. Готовые архивы на
+[странице релизов nvlight](https://github.com/nvlight/cmp50hx-unlock/releases/latest)
+могут быть старше описанных здесь единого Linux-установщика и codec-этапа:
 
-| ОС | Скачать | Установка (одна команда) |
+| ОС | Артефакт | Установка (одна команда) |
 |---|---|---|
 | **Linux** | `cmp50hx-unlock-linux.run` | `chmod +x cmp50hx-unlock-linux.run && sudo ./cmp50hx-unlock-linux.run` |
 | **Windows** | `cmp50hx-unlock-windows.zip` | распаковать, правый клик на `50HXInstaller.exe` → *Запуск от имени администратора* → *Установить* |
 
-Оба архива содержат одинаковую UEFI-разблокировку вычислений (доказано
+Оба архива дают UEFI-разблокировку вычислений (доказано
 на железе: FP32 31.7× и DP4A 28.4× относительно залоченного стокового
-драйвера — см. [A/B-матрицу](efi-unlock/runs/20260910-ab-stock-vs-efi.md))
-и разблокировку PCIe Gen2. **Патчи ядра не нужны.** В Windows установщик
+драйвера — см. [A/B-матрицу](efi-unlock/runs/20260910-ab-stock-vs-efi.md)).
+Linux-архив, собранный из этого дерева, по умолчанию дополнительно разворачивает NVUU all-gates и
+codec-этап; Windows-архив по-прежнему несёт штатный EFI.
+**Патчи ядра не нужны.** В Windows установщик
 также выставляет `EnableGpuFirmware=1`, чтобы состояние EFI дожило до
 драйвера ОС. На Linux `.run` автоматически собирает и устанавливает
 патченный модуль ядра; это эквивалентный путь, но нужен только если
@@ -42,6 +48,24 @@ Gen3-способный root-порт в BIOS. Проверено на `8.0 GT/s
 [руководстве по Gen3 в Linux](docs/LINUX-GEN3.RU.md)
 ([English](docs/LINUX-GEN3.md)).
 
+Из исходников этого репозитория одной командой ставится полный стек:
+
+```bash
+sudo bash ./install.sh
+```
+
+По умолчанию скрипт ставит патчи 10/11, RM-хелпер, тренер, unit idle governor
+(включается только с `--idle-governor`) и NVreg-опции, затем разворачивает
+NVUU RC6 TU10x all-gates
+(`tpc_unlock = all-off`, `quadro = false`) и codec-этап NVDEC/NVENC.
+`--repo-efi` включает EFI репозитория вместо NVUU (обычный, либо с `--tpc`
+single-GPU `50HXUNLK_TPC58.EFI`), `--efi-only` обновляет только
+EFI/NVUU/codec, `--no-efi` ставит только Linux-стек, `--no-codec` оставляет
+`chain_target` на Ubuntu shim, `--rebar-32g` запрашивает BAR1 32 ГиБ,
+`--fb-20g` передаёт подсказку для 20 ГиБ WPR latch, `--dry-run` показывает
+план. Свежие измерения записаны в
+[руководстве по Gen3 в Linux](docs/LINUX-GEN3.RU.md).
+
 
 
 ## Опционально: +2 SM (56 → 58) через floorsweep TPC
@@ -52,9 +76,12 @@ Gen3-способный root-порт в BIOS. Проверено на `8.0 GT/s
 **`all-off` к теням floorsweep TU102**: включает все здоровые `[OFF]` TPC
 (никогда `[DEF]`), поднимая карты с **56 SM (28/36 TPC, 3584 CUDA)** до
 **58 SM (карта A)** и **60 SM (карта B, 30/36 TPC, 3840 CUDA)**.
-Стандартные архивы одной командой оставляют 56 SM; `--tpc58` опционален,
-потому что карта срезов `[OFF]`/`[DEF]` **индивидуальна для каждой карты**,
-а форсирование `[DEF]` роняет драйвер.
+`50HXUNLK_TPC58.EFI` репозитория остаётся отдельным релизным ассетом;
+Linux-установщик `install.sh` по умолчанию использует NVUU all-gates с
+`tpc_unlock = all-off` на всех GPU, а `--repo-efi --tpc` выбирает эту
+single-GPU сборку репозитория. Windows-архив по-прежнему оставляет штатные
+56 SM. TPC всегда индивидуален для карты: карта срезов `[OFF]`/`[DEF]`
+**разная**, а форсирование `[DEF]` роняет драйвер.
 
 Механизм: 6-гейтовый V67-payload через подписанный Booter ROP открывает
 `FLOORSWEEP_PLM 0x210DC`; `u40x_tpc58_apply()` проверяет глобальные
@@ -74,6 +101,72 @@ Gen3-способный root-порт в BIOS. Проверено на `8.0 GT/s
 лимиты `LnkCap` GPU и upstream-порта (`CAP_LIMIT`). Полная процедура, карта
 регистров, откат и правила безопасности:
 [руководство TPC58](docs/TPC58_RU.md) ([English](docs/TPC58.md)).
+
+Перед включением TPC прочитай fuse-карту карт без изменения состояния GPU:
+
+```bash
+python3 linux-gen3/cmp50hx-tpc-diag.py --verbose
+```
+
+Затем установи/переключи стек командой `sudo bash ./install.sh` (по
+умолчанию NVUU RC6 all-gates с `tpc_unlock = all-off` и `quadro = false` на
+всех GPU плюс codec-этап), либо используй
+`sudo bash ./install.sh --repo-efi --tpc` для single-GPU
+`50HXUNLK_TPC58.EFI` из репозитория. Патч 11 принимает оба варианта. Нужна
+холодная загрузка. Режимы выше 60 SM на карту в upstream считаются
+экспериментальными и требуют проверки. EFI репозитория применяет TPC только
+к первой обнаруженной CMP 50HX за загрузку; на хосте с несколькими GPU
+используй путь NVUU по умолчанию (см.
+[Хосты с несколькими GPU](docs/TPC58_RU.md#хосты-с-несколькими-gpu)), и
+проверяй CUDA `multiProcessorCount` на каждом устройстве.
+
+## Опционально: активация NVDEC/NVENC (проверено в продакшене)
+
+**Выполнено и проверено на продакшен-хосте с тремя CMP 50HX.** Второй
+EFI-этап из [`codec-fuse/`](codec-fuse/README.md) собирается и ставится
+единым [`install.sh`](install.sh), запускается сразу после NVUU all-gates и
+снимает летучие fuse-shadow запреты на всех картах `10de:1e09`:
+
+- `NV_FUSE_OPT_NVDEC_DISABLE` (`0x21378`): `0x7 -> 0x6`;
+- `NVENC_DISABLE` (`0x21414`): `0x3 -> 0x0`.
+
+Этап проверяет открытые гейты, оставленные NVUU, принимает только исходные
+значения `7/3` или уже очищенные `6/0`, требует точного readback `6/0` и
+статусов `6/2`, при ошибке восстанавливает старые значения и загружает
+Ubuntu shim. Он не пишет `FUSE_WDATA`/`CMD_WRITE`, не прожигает OTP, не
+прошивает VBIOS и не патчит драйвер. На проверенном хосте RM показывает
+`NVDEC0` и `NVENC0` (`engine_count=9`, по одному engine class), окно NVDEC0
+читается как реальные регистры вместо `0xbadf1301`, а FFmpeg `h264_nvenc`,
+`hevc_nvenc`, `h264_cuvid` и `hevc_cuvid` работают на всех трёх GPU.
+Одновременное 8-секундное кодирование 1080p60 H.264 на трёх GPU прошло с
+загрузкой энкодеров 71% / 88% / 13%; режим сохраняется после обычной
+перезагрузки, без NVRM Xid и ошибок GPU AER.
+
+Чистые замеры производительности (фоновые сервисы остановлены, FFmpeg 4.4.2)
+приведены в
+[`docs/NVDEC_NVENC_UNLOCK.md`](docs/NVDEC_NVENC_UNLOCK.md#performance-benchmark):
+NVENC 1080p60 H.264/HEVC дал 268.6/287.7 fps на GPU против 137.0/26.7 fps на
+CPU; NVDEC без выгрузки кадров — 702.7 fps H.264 1080p60 и 321.5 fps HEVC
+4K30 Main 10, три GPU суммарно — 1874.8 и 835.3 fps.
+
+Установка по умолчанию сама разворачивает NVUU all-gates, собирает и ставит
+codec EFI, сохраняет `tx.ini.bak-pre-codec` и переводит `chain_target` на
+codec-этап. `--no-codec` оставляет цепочку на Ubuntu shim; `--repo-efi`
+пропускает codec (EFI репозитория не открывает NVUU all-gates); `--efi-only`
+обновляет только EFI/NVUU/codec. На TU102 есть один NVDEC0 и один NVENC0,
+и оба включаются; предполагается путь Ubuntu shim. Установка/обновление и
+проверка после перезагрузки:
+
+```bash
+sudo bash ./install.sh
+sudo reboot
+sudo bash /opt/cmp50hx-unlock/codec-fuse/verify.sh --functional
+```
+
+Полный механизм, карта регистров, результаты проверок и ограничения:
+[`codec-fuse/README.md`](codec-fuse/README.md) и
+[`docs/NVDEC_NVENC_UNLOCK.md`](docs/NVDEC_NVENC_UNLOCK.md)
+(подробная статья на английском).
 
 ## UEFI-разблокировка вычислений (работает, патчи ядра не нужны)
 
@@ -193,15 +286,32 @@ GSP-RM, поэтому решением по энергопотреблению 
 На чистой системе Ubuntu или Debian с установленной CMP 50HX (`10de:1e09`):
 
 ```bash
-curl -fsSL https://xrip.github.io/cmp50hx-unlock/install.sh | sudo bash
+git clone https://github.com/nvlight/cmp50hx-unlock.git
+cd cmp50hx-unlock
+sudo bash ./install.sh
 ```
 
-Установщик добавляет инструменты сборки, устанавливает пользовательскую часть
-NVIDIA `610.43.03` из официального пакета `.run`, собирает патченные модули для
-текущего ядра, устанавливает их с резервной копией, блокирует `nouveau`,
-пересобирает и проверяет initramfs и запускает `depmod`. Он не перезагружает
-систему и не выгружает загруженный драйвер. В конце он выполняет проверку карты
-в работающей системе, если это возможно.
+`install.sh` — единственный установщик. Он ставит инструменты сборки и
+пользовательскую часть NVIDIA `610.43.03` из официального `.run`, собирает и
+ставит патченные модули с резервной копией, записывает опции modprobe (включая
+Gen3/TPC-параметры), устанавливает RM-хелпер, пошаговый
+`cmp50hx-gen3.service` и idle-governor, затем разворачивает NVUU RC6 TU10x
+all-gates, собирает/устанавливает codec-этап и создаёт загрузочную запись
+NVUU. Он не перезагружает систему и не выгружает загруженный драйвер, в конце
+выполняет best-effort проверку карты.
+
+Тренер ждёт форсированный P8, взводит Gen3-цель через RM
+`SET_PCIE_SPEED(2)`/`(3)` и запускает policy/root-port retrain. Он учитывает
+per-card лимиты `LnkCap` GPU и upstream: Gen2-ограниченная карта получает
+`CAP_LIMIT`, а Gen3-способные карты продолжают работать на Gen3. BIOS и
+проверка описаны в
+[руководстве по Gen3 в Linux](docs/LINUX-GEN3.RU.md).
+
+Полезные опции: `--repo-efi` (EFI репозитория вместо NVUU; с `--tpc` —
+single-GPU TPC58 EFI), `--no-codec`, `--efi-only` (только EFI/NVUU/codec),
+`--no-efi` (только Linux-стек), `--rebar-32g`, `--fb-20g` и `--dry-run`.
+Только Linux-стек ставится командой
+`sudo bash ./install.sh --no-efi --idle-governor`.
 
 Когда установщик выводит `PASS_CMP_INITRAMFS`, перезагрузите систему, чтобы
 патчированный модуль загрузился при старте:
@@ -225,7 +335,8 @@ sudo reboot
 - При сборке архив исходников NVIDIA и пакет `.run` загружаются в
   `/opt/cmp50hx-unlock/cache`; повторные запуски используют их повторно.
 - Настоящее выполнение RT по-прежнему невозможно; этот патч открывает полную
-  скорость SM/Tensor, BAR1 размером 16 ГиБ и PCIe Gen2 (см.
+  скорость SM/Tensor, BAR1 размером 16 ГиБ, Gen3 там, где его поддерживают
+  GPU/upstream, и дополнительные TPC-SM (см.
   [`docs/CMP50HX.md`](docs/CMP50HX.md)).
 
 ## Необязательный userspace-патч pipeline bind
@@ -308,7 +419,12 @@ clock_max = 2100
 
 Настройки живут только до перезагрузки — так задумано.
 
-## Новые результаты производительности
+## Результаты эпохи stockflow (56 SM, до Gen3/TPC/codec)
+
+Это исходные результаты проверки 56-SM stockflow до Gen3-тренера, TPC all-off
+и активации кодеков. Актуальные сводные результаты — в
+[docs/LINUX-GEN3.RU.md](docs/LINUX-GEN3.RU.md#ab-от-полного-стока-до-полного-анлока)
+и [docs/NVDEC_NVENC_UNLOCK.md](docs/NVDEC_NVENC_UNLOCK.md#performance-benchmark).
 
 | Path | Result |
 |---|---:|
@@ -496,8 +612,9 @@ IDA подтверждает штатную политику и соединен
 **L:** установленный пакет сообщает полные поля issue-rate и переживает холодную
 загрузку. Матрица производительности содержит
 `PASS_CMP50HX_ISSUE_RATE_AND_COUNTS`, P0 на частоте 1905 МГц, отсутствие новых
-ошибок NVRM/Xid/AER/PCIe и полезную производительность CUDA/Tensor. См.
-[`artifacts/cmp50-performance-matrix-20260817/VERIFY.md`](../../../artifacts/cmp50-performance-matrix-20260817/VERIFY.md).
+ошибок NVRM/Xid/AER/PCIe и полезную производительность CUDA/Tensor. Исторический
+путь записи — `artifacts/cmp50-performance-matrix-20260817/VERIFY.md` (в этот
+репозиторий не входит).
 
 Результат доказывает, что проверенная карта достигла нужного вычислительного
 состояния. Он не доказывает, что каждое слово синтетической подписи нужно на

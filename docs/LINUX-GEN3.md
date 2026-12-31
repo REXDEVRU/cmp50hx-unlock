@@ -1,19 +1,132 @@
 # Linux PCIe Gen3 activation for CMP 50HX
 
-This guide documents the complete Linux sequence that brings CMP 50HX cards
-(device `10de:1e09`) and their upstream root ports to PCIe Gen3 `8.0 GT/s x16`
-with NVIDIA open kernel modules `610.43.03`. It covers the kernel patch, the
-Gen3 UEFI payload, BIOS prerequisites, the Linux RM helper, the boot-time
-trainer and the systemd unit.
+This guide covers the Linux sequence for CMP 50HX cards (device `10de:1e09`).
+The sequence trains each card to the highest PCIe generation that the card
+and its upstream root port support. On the test host, two cards reached
+Gen3 x16 at `8.0 GT/s`. One card reached Gen2 x1 at `5.0 GT/s`.
+The original three-card host with Gen3-capable ports reached Gen3 x16 on all
+three cards; both results are recorded below.
+
+The setup uses NVIDIA open kernel modules `610.43.03`. This guide covers the
+kernel patch, the Gen3 UEFI payload, BIOS prerequisites, the Linux RM helper,
+the boot-time trainer and the systemd unit.
 
 A Russian translation is in [`LINUX-GEN3.RU.md`](LINUX-GEN3.RU.md).
 
-> **Since v1.3.0, steps 3–4 below are automated:** the release
-> `cmp50hx-unlock-linux.run` (or the repo-root `install.sh`) installs
-> the patched modules, the NVreg modprobe options, the RM helper, the
-> trainer and the idle governor by itself. BIOS (step 1) and
-> verification remain manual. This text is kept as an exact
-> description of what the installer does, and for manual installs.
+> **One-command source install:** from the repository root run
+> `sudo bash ./install.sh`. It installs the patched modules, the NVreg
+> modprobe options, the RM helper, the staged `cmp50hx-gen3.service` trainer
+> and the idle-governor unit (enabled only with `--idle-governor`), then
+> provisions NVUU RC6 TU10x all-gates
+> (`tpc_unlock = all-off`, `quadro = false`) and the NVDEC/NVENC codec stage,
+> and creates the NVUU boot entry. Use `--repo-efi` to build/deploy the
+> repository EFI instead (standard, or `--tpc` for the single-GPU
+> `50HXUNLK_TPC58.EFI`), `--no-codec` to leave the chain at the Ubuntu shim,
+> `--efi-only` to update only EFI/NVUU/codec, `--no-efi` to skip EFI
+> deployment, `--rebar-32g` / `--fb-20g` for those hardware options, or
+> `--dry-run` to print the plan. TPC safety, register map and limits:
+> [`TPC58.md`](TPC58.md) / [`TPC58_RU.md`](TPC58_RU.md). BIOS settings and
+> final verification remain manual. `CMP_INSTALL_DIR=/path` stages the
+> repository tree outside the default `/opt/cmp50hx-unlock` (useful when a
+> separate management wrapper validates that directory).
+
+## Full-stock to full-unlock OpenCL test
+
+This A/B ran on 2026-12-30 with three CMP 50HX cards. It used kernel
+`7.2.9-cmp50hx` and NVIDIA open modules `610.43.03` in both modes. It kept the
+same overclock in both runs: a `170 W` power limit, a `+0 MHz` core offset and
+a `+1000 MHz` memory offset.
+
+The stock run used the saved stock driver modules and direct Ubuntu boot entry
+`0000`. It did not use the EFI unlock, custom NVIDIA module options, the
+Gen3 trainer or the idle governor. The full-unlock run used NVUU `tpc_unlock=all-off`,
+`quadro=false`, the combined patched driver and the Gen3 trainer. The trainer
+reached each card's highest supported link.
+
+The stock `nvidia.ko` SHA-256 was
+`7c6c36bb9403828f7d236f1101ff655f55e08bc0ec54a2fb22bf54933f86fc1e`.
+The combined `nvidia.ko` SHA-256 was
+`b8dd12704ec6167e260d4cbe846bc29fecbbc9b63bce276a81c5f94b42c1180d`.
+
+Both runs used ProjectPhysX OpenCL-Benchmark at commit
+`088a4533ab92df18173ba73fa576b3e15d09a16d`. The same binary tested OpenCL
+device IDs `0`, `1` and `2`. The driver changed the device order between boots,
+so the results below match devices by PCI bus address. The binary SHA-256 was
+`b33c950f0f91d3360abfb640c77abb37f4f115d868597f127ad2b92f8b08fb83`.
+
+| GPU BDF | SMs (stock → unlock) | PCIe link (stock → unlock) | FP32 TFLOPS (stock → unlock) | DP4A TIOP/s (stock → unlock) |
+|---|---:|---|---:|---:|
+| `0000:03:00.0` | 56 → 58 | Gen1 x16 → Gen3 x16 | 0.419 → 13.783 | 1.649 → 43.857 |
+| `0000:04:00.0` | 56 → 60 | Gen1 x16 → Gen3 x16 | 0.417 → 14.132 | 1.649 → 44.394 |
+| `0000:06:00.0` | 56 → 60 | Gen1 x1 → Gen2 x1 | 0.427 → 14.465 | 1.690 → 46.013 |
+| Mean | — | — | 0.421 → 14.127 (+3,256%) | 1.663 → 44.755 (+2,592%) |
+
+The Gen1 links ran at `2.5 GT/s` (`2,500 MT/s`) per lane in stock mode. The
+unlocked links ran at `8.0 GT/s` (`8,000 MT/s`) on `03:00.0` and `04:00.0`,
+and `5.0 GT/s` (`5,000 MT/s`) on `06:00.0`. The last card stays at Gen2 x1
+because its upstream port supports only Gen2 x1.
+
+The OpenCL test reported these PCIe transfer rates:
+
+| GPU BDF | Send (stock → unlock) | Receive (stock → unlock) | Bidirectional (stock → unlock) |
+|---|---:|---:|---:|
+| `0000:03:00.0` | 3.13 → 3.32 GB/s | 3.33 → 3.56 GB/s | 2.97 → 3.29 GB/s |
+| `0000:04:00.0` | 3.08 → 3.30 GB/s | 3.34 → 3.54 GB/s | 1.48 → 1.64 GB/s |
+| `0000:06:00.0` | 0.19 → 0.38 GB/s | 0.21 → 0.43 GB/s | 0.19 → 0.39 GB/s |
+
+The benchmark estimates a PCIe generation from the measured bandwidth and
+assumes an x16 link. Its output reported Gen1 x16 even when `nvidia-smi`
+reported a trained Gen3 x16 link. The [benchmark README](https://github.com/ProjectPhysX/OpenCL-Benchmark#measurements)
+describes this estimate. Use `nvidia-smi` link state for the negotiated
+generation and width. Treat the benchmark's send, receive and bidirectional
+values as measured transfer rates, not raw link rates.
+
+Average coalesced memory read was `543.84 GB/s` in stock mode and
+`543.46 GB/s` after unlock. Average coalesced write was `512.47 GB/s` and
+`505.05 GB/s`.
+
+The stock P2P read and write matrices reported `GNS` (`GPU not supported`) for
+every card pair. The full-unlock matrices reported `OK` for every pair. This
+verifies the driver's P2P capability report. It does not measure P2P transfer
+speed.
+
+## Combined TPC and PCIe validation
+
+Booting the RC6 EFI loader from [nv-uefi-unlocker (NVUU)](https://github.com/physicsdolphin/nv-uefi-unlocker) set the TPC state before Linux loaded. The loader used `tpc_unlock=all-off` and `quadro=false`.
+
+The test used kernel `7.2.9-cmp50hx` and NVIDIA open modules `610.43.03`.
+The driver used `cmp50_preunlocked_handoff=1`.
+The driver selected the stock GSP handoff only after its register checks passed.
+Patch 11 kept Gen3 early retraining active.
+
+The modules loaded during a cold boot. A live module reload failed during GSP boot. Stage the modules and module options on disk, then reboot to test this path.
+
+| GPU BDF | SM count | Final link | Rate per lane |
+|---|---:|---|---|
+| `0000:03:00.0` | 58 | Gen3 x16 | `8.0 GT/s` / `8,000 MT/s` |
+| `0000:04:00.0` | 60 | Gen3 x16 | `8.0 GT/s` / `8,000 MT/s` |
+| `0000:06:00.0` | 60 | Gen2 x1 | `5.0 GT/s` / `5,000 MT/s` |
+
+The upstream port for `0000:06:00.0` advertises Gen2 x1. The trainer marked that card `CAP_LIMIT`. It kept the other two cards at Gen3 x16.
+
+The saved stock-driver A/B reported Gen1 at `2.5 GT/s` (`2,500 MT/s`) per lane. The combined run reached 3.2 times that rate on the two Gen3 links and 2 times on the Gen2-limited link. These are raw link rates, not application throughput.
+
+The SMID probe found 58, 60, and 60 unique SMIDs. The FMA probe passed with zero mismatches.
+
+The FP32 SGEMM test below is a separate comparison. It used a 170 W power limit, N=8192, six warmup calls, and five measured batches of three calls. Its baseline already had compute throttling removed and 56 SMs on each card. For the full-stock to full-unlock A/B, use the OpenCL results above.
+
+| GPU BDF | 56-SM compute-unlocked baseline | Combined path | Change |
+|---|---:|---:|---:|
+| `0000:03:00.0` | 12.285 TFLOPS | 12.757 TFLOPS | +3.84% |
+| `0000:04:00.0` | 12.004 TFLOPS | 12.667 TFLOPS | +5.52% |
+| `0000:06:00.0` | 12.854 TFLOPS | 13.535 TFLOPS | +5.30% |
+| Mean | 12.381 TFLOPS | 12.986 TFLOPS | +4.89% |
+
+One measured batch for `0000:03:00.0` was 3.633 TFLOPS. Its other four batches ranged from 12.664 to 12.813 TFLOPS. The median was 12.757 TFLOPS, and the result check passed.
+
+The SGEMM table measures the TPC increment over a 56-SM compute-unlocked baseline. It does not measure the total gain from fully stock to the combined NVUU TPC and Gen3 state.
+
+The combined test above used NVUU RC6, which applies TPC to all supported GPUs. The repository's own `50HXUNLK_TPC58.EFI` applies TPC to the first detected CMP 50HX per boot; on a multi-GPU host use NVUU with `tpc_unlock=all-off` and `quadro=false` so every card receives the TPC state (see [Multi-GPU hosts](TPC58.md#multi-gpu-hosts)). Check `TPC-EDIT: RESULT OK` lines in NVUU's `loader.log` (or `[tpcall]` blocks in `50hx_log.txt` for the repository EFI) and CUDA `multiProcessorCount` per device. The TPC state is volatile and requires a cold boot.
 
 ## Validated configuration and result
 
@@ -141,23 +254,24 @@ the old userspace Gen3 service before the NVIDIA driver is loaded: touching GPU
 BAR0 while the driver has not initialized the GPU causes AER and leaves
 GSP/RM in a state where Gen3 will not train.
 
-Install the Gen3 payload with the repository EFI installer:
+The one-command installer builds and deploys the EFI payload automatically.
+To update only the repository EFI on an existing stack:
 
 ```bash
-sudo bash efi-unlock/install-linux.sh
+sudo bash ./install.sh --efi-only --repo-efi
 ```
 
-`install-linux.sh` copies the payload to `\EFI\50HX\50HXUNLK.EFI`, creates the
-`50HX Unlock` boot entry, places it first in `BootOrder`, and sets `BootNext`
-for the next boot. On the tested host the existing canonical entry pointed at
-`\EFI\50HX\50HXUNLK.EFI`, so replacing the file in place kept
-`BootOrder` unchanged (`BootCurrent: 0006`, `Boot0006 "50HX Unlock"`).
-Secure Boot must be off or the EFI must be signed with a certificate enrolled
-in firmware `db`; otherwise firmware will refuse the payload.
+`install.sh` builds the repository payload, copies it to
+`\EFI\50HX\50HXUNLK.EFI`, creates the `50HX Unlock` boot entry, places it first
+in `BootOrder`, and sets `BootNext` for the next boot. Add `--tpc` to select
+the repository TPC58 build. The default installer instead deploys NVUU
+all-gates plus the codec stage under the `50HX Unlock NVUU TPC` entry. Secure
+Boot must be off or the selected EFI must be signed with a certificate
+enrolled in firmware `db`; otherwise firmware will refuse the payload.
 
 ### 3. Patched kernel modules
 
-This repository includes patch 10 and adds it to `build.sh`.
+The build series includes patches 10 and 11. The `build.sh` script applies both patches.
 Build the modules for the running kernel:
 
 ```bash
@@ -165,30 +279,64 @@ bash build.sh
 sudo test -d "artifacts/610.43.03-$(uname -r)" && echo artifact-present
 ```
 
-Install them with the normal repository installer (`sudo bash install.sh` or
-the release `.run`). The installer writes a modprobe line with
-`cmp50_pcie_gen3=1`, but the Linux Gen3 route also needs two NVIDIA registry
-options so RM accepts speed-change requests:
+The single source installer from the repository root is:
+
+```bash
+sudo bash ./install.sh
+```
+
+It builds patches 10 and 11, installs the patched modules and the Gen3
+userspace stack, then provisions NVUU RC6 TU10x all-gates (TPC all-off,
+`quadro = false`) and the NVDEC/NVENC codec stage, and creates the NVUU boot
+entry. Use `--repo-efi` for the repository EFI instead (standard, or `--tpc`
+for single-GPU TPC58), `--no-codec` to omit the codec chain step, `--efi-only`
+to deploy only EFI/NVUU/codec on an already installed stack, or `--no-efi` to
+install only the Linux stack. To install the Linux stack manually without EFI
+deployment:
+
+```bash
+sudo bash install.sh --no-efi --idle-governor
+```
+
+The installer writes `cmp50_pcie_gen3=1` and
+`cmp50_preunlocked_handoff=1`. Patch 11 checks the external TPC state before it
+selects the stock GSP handoff. The installer also writes two NVIDIA registry
+options so RM accepts Gen3 speed-change requests:
 
 ```conf
 # /etc/modprobe.d/cmp50hx-unlock.conf
-options nvidia cmp50_rebar_size=8 cmp50_pcie_gen3=1 NVreg_EnablePCIeGen3=1 NVreg_RegistryDwords="RMPcieLinkSpeed=0x5"
+options nvidia cmp50_rebar_size=8 cmp50_pcie_gen3=1 cmp50_preunlocked_handoff=1 NVreg_EnablePCIeGen3=1 NVreg_RegistryDwords="RMPcieLinkSpeed=0x5"
 ```
 
-Keep the `cmp50_rebar_size` value selected by your installer; in the tested
-host it is `8` (16 GiB BAR1). Without `NVreg_EnablePCIeGen3=1` and
+Keep the `cmp50_rebar_size` value selected by your installer. The test host
+used `8` (16 GiB BAR1). Without `NVreg_EnablePCIeGen3=1` and
 `RMPcieLinkSpeed=0x5`, RM `SET_PCIE_SPEED(3)` returns `0x56
-NV_ERR_NOT_SUPPORTED` instead of `0x40`. Run `sudo depmod -a` and rebuild the
-initramfs (`sudo bash install-initramfs.sh`) after changing module files or
-modprobe options.
+NV_ERR_NOT_SUPPORTED` instead of `0x40`. Run `sudo depmod -a` after you change
+module files or modprobe options. Rebuild the initramfs with
+`sudo bash install-initramfs.sh`.
 
 The driver must report `cmp50_pcie_gen3=1` and come from the fork artifact:
 
 ```bash
 modinfo -F version nvidia
 cat /sys/module/nvidia/parameters/cmp50_pcie_gen3
+cat /sys/module/nvidia/parameters/cmp50_preunlocked_handoff
 sudo grep -a -m1 -o 'CMP50_GEN3' "/lib/modules/$(uname -r)/updates/nvidia.ko"
 ```
+
+For the combined path, read the TPC map first (read-only BAR0):
+
+```bash
+python3 linux-gen3/cmp50hx-tpc-diag.py --verbose
+```
+
+Then run `sudo bash ./install.sh` for the default NVUU RC6 all-gates path
+(`tpc_unlock = all-off`, `quadro = false`; required to TPC-unlock every card on
+a multi-GPU host), or `sudo bash ./install.sh --repo-efi --tpc` to build and
+deploy this repository's single-GPU TPC58 EFI. Patch 11 accepts both handoffs.
+The installer places the selected boot entry first in `BootOrder` and sets
+`BootNext`; entry numbers vary by host. A cold boot is required; do not unload
+and reload the NVIDIA modules after the EFI writes.
 
 ### 4. Linux userspace tools
 
@@ -405,8 +553,16 @@ commands. Those commands are host-specific. The portable proof is the sysfs /
 - `linux-gen3/cmp50hx-gen3-train` — staged trainer;
 - `linux-gen3/cmp50hx-rm-pcie.c` — minimal RM `SET_PCIE_SPEED` helper;
 - `linux-gen3/cmp50hx-gen3.service` — systemd unit for the trainer;
+- `linux-gen3/cmp50hx-tpc-diag.py` — read-only TPC fuse/OPT map diagnostic;
+- `install.sh` — the single installer: Linux stack + NVUU all-gates +
+  NVDEC/NVENC codec stage + boot entry (with `--repo-efi` / `--tpc` for the
+  repository EFI variants);
+- `patches/cmp50hx/11-cmp50-preunlocked-handoff.patch` — preserves pre-OS TPC
+  shadows and supports NVUU RC6 / repository EFI handoff;
 - `docs/LINUX-GEN3.md` — this English guide;
 - `docs/LINUX-GEN3.RU.md` — Russian guide;
+- `docs/TPC58.md` / `docs/TPC58_RU.md` — TPC all-off mechanics, deployment
+  and limits;
 - `patches/cmp50hx/10-cmp50-early-gen3-retrain.patch` and the `build.sh`
   change — kernel patch that preserves Gen3 capability through GSP boot
   (included in `master`).

@@ -24,14 +24,13 @@ efi:
 	cd efi-unlock && ./build.sh
 
 $(PAYLOAD_TGZ): efi
-	rm -rf $(STAGE_DIR); mkdir -p $(STAGE_DIR)/linux
-	cp efi-unlock/install-linux.sh                          $(STAGE_DIR)/install.sh
-	cp efi-unlock/sign-efi.sh                               $(STAGE_DIR)/
-	cp efi-unlock/50HXUNLK.EFI                              $(STAGE_DIR)/
-	sha256sum efi-unlock/50HXUNLK.EFI                       > $(STAGE_DIR)/50HXUNLK.EFI.sha256
-	cp efi-unlock/README.md                                 $(STAGE_DIR)/
-	cp install.sh build.sh install-initramfs.sh             $(STAGE_DIR)/linux/
-	cp -r patches cmp50hx linux-gen3 idle-governor tuning verify $(STAGE_DIR)/linux/
+	rm -rf $(STAGE_DIR); mkdir -p $(STAGE_DIR)
+	cp install.sh build.sh install-initramfs.sh LICENSE README.md README.RU.md $(STAGE_DIR)/
+	cp -r patches cmp50hx linux-gen3 idle-governor tuning verify efi-unlock codec-fuse docs $(STAGE_DIR)/
+	rm -f $(STAGE_DIR)/efi-unlock/*.o $(STAGE_DIR)/efi-unlock/*.so \
+	      $(STAGE_DIR)/efi-unlock/*.EFI $(STAGE_DIR)/efi-unlock/*.EFI.sha256 \
+	      $(STAGE_DIR)/codec-fuse/*.o $(STAGE_DIR)/codec-fuse/*.so \
+	      $(STAGE_DIR)/codec-fuse/50HXCODEC.EFI $(STAGE_DIR)/codec-fuse/50HXCODEC.EFI.sha256
 	tar -C $(STAGE_DIR) -czf $(PAYLOAD_TGZ) .
 	sha256sum $(PAYLOAD_TGZ) > $(PAYLOAD_TGZ).sha256
 	@echo "wrote $(PAYLOAD_TGZ) ($(shell wc -c < $(PAYLOAD_TGZ)) bytes)"
@@ -69,6 +68,7 @@ release: $(INSTALLER) win
 
 clean:
 	rm -f efi-unlock/50HXUNLK.EFI efi-unlock/*.o efi-unlock/*.so
+	rm -f codec-fuse/50HXCODEC.EFI codec-fuse/*.o codec-fuse/*.so codec-fuse/50HXCODEC.EFI.sha256
 	rm -rf $(STAGE_DIR)
 	rm -f $(INSTALLER) $(PAYLOAD_TGZ) $(PAYLOAD_TGZ).sha256 $(WIN_ZIP)
 	rm -rf artifacts/

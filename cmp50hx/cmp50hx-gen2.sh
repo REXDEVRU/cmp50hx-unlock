@@ -181,17 +181,31 @@ deadline=$(( $(date +%s) + TIMEOUT_MIN * 60 ))
 while :; do
     all_fast=1
     for bdf in ${bfds}; do
-        tgt=${eff_gen[${bdf}]:-${TARGET_GEN}}
+        desired=${eff_gen[${bdf}]:-${TARGET_GEN}}
+        upstream=$(basename "$(dirname "$(readlink -f "/sys/bus/pci/devices/${bdf}")")")
+        gpu_cap=$(cap_gen "${bdf}")
+        up_cap=$(cap_gen "${upstream}")
+        if (( gpu_cap > 0 && desired > gpu_cap )); then
+            log "${bdf}: GPU LnkCap max Gen${gpu_cap}; capping this card's target"
+            desired=${gpu_cap}
+            eff_gen[${bdf}]=${desired}
+        fi
+        if (( up_cap > 0 && desired > up_cap )); then
+            log "${bdf}: upstream ${upstream} advertises max Gen${up_cap}; capping this card's target"
+            desired=${up_cap}
+            eff_gen[${bdf}]=${desired}
+        fi
+        tgt=${desired}
         cap=$(cap_gen "${bdf}")
         (( tgt > cap )) && tgt=${cap}
         cur=$(link_gen "${bdf}")
-        if (( tgt >= 2 && cur >= tgt )); then
+        if (( desired <= cap && cur >= desired )); then
             continue
         fi
         all_fast=0
-        if (( cap < 2 )); then
-            polgen=${TARGET_GEN}
-            if (( TARGET_GEN >= 3 )); then
+        if (( cap < desired )); then
+            polgen=${desired}
+            if (( desired >= 3 )); then
                 out=$(fuse_clear "${bdf}" 2>/dev/null)
                 case "${out}" in
                     FUSE_CLEARED|FUSE_ALREADY)
@@ -216,11 +230,14 @@ while :; do
                     ;;
             esac
             cap=$(cap_gen "${bdf}")
-            tgt=${eff_gen[${bdf}]:-${TARGET_GEN}}
+            if (( desired > cap )); then
+                eff_gen[${bdf}]=2
+                desired=2
+            fi
+            tgt=${desired}
             (( tgt > cap )) && tgt=${cap}
             (( tgt < 2 )) && continue
         fi
-        upstream=$(basename "$(dirname "$(readlink -f "/sys/bus/pci/devices/${bdf}")")")
         log "${bdf}: card unlocked (target Gen${tgt}), firing retrain via ${upstream} (link now Gen${cur})"
         retrain "${upstream}" "${tgt}"
         for _ in $(seq 1 $(( RETRAIN_WAIT_SEC * 10 ))); do

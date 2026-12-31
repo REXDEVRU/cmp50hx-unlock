@@ -13,11 +13,11 @@ jobs:
   # -------------------------------------------------------------------
   # Linux: build the EFI binary, wrap it with the ESP-deploy installer
   # into a self-extracting .run. The payload also carries the full Linux
-  # stack under linux/ (root install.sh, patches, Gen3 trainer); the
-  # payload installer chains into it on the target host. Still no
-  # kernel-module build here: a module compiled against the runner's
-  # kernel would not load on user hosts — modules are built on the
-  # target by linux/install.sh.
+  # repository tree (single install.sh, patches, Gen3 trainer, NVUU/codec
+  # sources); the payload's root install.sh builds/installs everything on
+  # the target host. Still no kernel-module build here: a module compiled
+  # against the runner's kernel would not load on user hosts — modules are
+  # built on the target by install.sh.
   # -------------------------------------------------------------------
   linux:
     runs-on: ubuntu-24.04
@@ -36,21 +36,21 @@ jobs:
           # the default 50HXUNLK.EFI shipped in the one-click bundles.
           bash ./build.sh --tpc58
           sha256sum 50HXUNLK_TPC58.EFI | tee 50HXUNLK_TPC58.EFI.sha256
+          cd ../codec-fuse
+          bash ./build.sh
+          sha256sum 50HXCODEC.EFI | tee 50HXCODEC.EFI.sha256
 
       - name: Compose the Linux payload
         run: |
           set -eux
           STAGE="$PWD/.stage-linux"
-          rm -rf "$STAGE" && mkdir -p "$STAGE/linux"
-          cp efi-unlock/50HXUNLK.EFI "$STAGE/"
-          cp efi-unlock/50HXUNLK.EFI.sha256 "$STAGE/"
-          cp efi-unlock/install-linux.sh "$STAGE/install.sh"
-          cp efi-unlock/sign-efi.sh "$STAGE/"
-          cp efi-unlock/README.md "$STAGE/README.md"
-          # Full Linux stack beside the EFI installer: the payload
-          # install.sh chains into it (patched modules + Gen3 trainer).
-          cp install.sh build.sh install-initramfs.sh "$STAGE/linux/"
-          cp -r patches cmp50hx linux-gen3 idle-governor tuning verify "$STAGE/linux/"
+          rm -rf "$STAGE" && mkdir -p "$STAGE"
+          cp install.sh build.sh install-initramfs.sh LICENSE README.md README.RU.md "$STAGE/"
+          cp -r patches cmp50hx linux-gen3 idle-governor tuning verify efi-unlock codec-fuse docs "$STAGE/"
+          rm -f "$STAGE"/efi-unlock/*.o "$STAGE"/efi-unlock/*.so \
+                "$STAGE"/efi-unlock/*.EFI "$STAGE"/efi-unlock/*.EFI.sha256 \
+                "$STAGE"/codec-fuse/*.o "$STAGE"/codec-fuse/*.so \
+                "$STAGE"/codec-fuse/50HXCODEC.EFI "$STAGE"/codec-fuse/50HXCODEC.EFI.sha256
           tar -C "$STAGE" -czf cmp50hx-unlock-linux.tar.gz .
           sha256sum cmp50hx-unlock-linux.tar.gz > cmp50hx-unlock-linux.tar.gz.sha256
 
@@ -74,14 +74,18 @@ jobs:
           diff <(sha256sum < "$D/payload.tar.gz" | cut -d' ' -f1) \
                <(cut -d' ' -f1 cmp50hx-unlock-linux.tar.gz.sha256)
           tar -tzf "$D/payload.tar.gz" | grep -x './install.sh'
-          tar -tzf "$D/payload.tar.gz" | grep -x './sign-efi.sh'
-          tar -tzf "$D/payload.tar.gz" | grep -x './50HXUNLK.EFI'
-          tar -tzf "$D/payload.tar.gz" | grep -x './linux/install.sh'
-          tar -tzf "$D/payload.tar.gz" | grep -x './linux/build.sh'
-          tar -tzf "$D/payload.tar.gz" | grep -x './linux/linux-gen3/cmp50hx-gen3-train'
-          tar -tzf "$D/payload.tar.gz" | grep -x './linux/patches/cmp50hx/10-cmp50-early-gen3-retrain.patch'
+          tar -tzf "$D/payload.tar.gz" | grep -x './build.sh'
+          tar -tzf "$D/payload.tar.gz" | grep -x './efi-unlock/build.sh'
+          tar -tzf "$D/payload.tar.gz" | grep -x './codec-fuse/codec_clear_efi.c'
+          tar -tzf "$D/payload.tar.gz" | grep -x './codec-fuse/build.sh'
+          tar -tzf "$D/payload.tar.gz" | grep -x './linux-gen3/cmp50hx-gen3-train'
+          tar -tzf "$D/payload.tar.gz" | grep -x './patches/cmp50hx/10-cmp50-early-gen3-retrain.patch'
+          ! tar -tzf "$D/payload.tar.gz" | grep -qx './install-gen3.sh'
+          ! tar -tzf "$D/payload.tar.gz" | grep -qx './linux/install.sh'
           mkdir -p "$D/x" && tar -xzf "$D/payload.tar.gz" -C "$D/x"
-          bash -n "$D/x/linux/install.sh" "$D/x/linux/linux-gen3/cmp50hx-gen3-train" "$D/x/install.sh"
+          bash -n "$D/x/install.sh" "$D/x/build.sh" "$D/x/codec-fuse/build.sh" \
+                  "$D/x/efi-unlock/build.sh" "$D/x/linux-gen3/cmp50hx-gen3-train"
+          bash "$D/x/install.sh" --dry-run >/dev/null
           rm -rf "$D"
 
       - name: Upload Linux artifacts
@@ -286,13 +290,22 @@ jobs:
             **Windows** — download `cmp50hx-unlock-windows.zip`, unzip, then:
             right-click `50HXInstaller.exe` → *Run as administrator* → *Install*
 
-            Both ship the same UEFI compute unlock (FP32 31.7x / DP4A 28.4x
-            over the locked stock driver, zero Xid; A/B matrix:
+            **Linux one-click stack:** the `.run` payload now has one root
+            `install.sh` (install-gen3.sh is gone). By default it installs
+            the patched Linux stack, provisions NVUU v2.3.0-rc6 TU10x
+            all-gates (TPC all-off, quadro=false), builds/installs the
+            NVDEC0/NVENC0 codec second stage and creates the NVUU boot entry.
+            Use `--no-efi`, `--efi-only`, `--no-codec`, `--repo-efi`,
+            `--tpc`, `--rebar-32g`, `--fb-20g`, `--allow-single-gpu-tpc` or
+            `--dry-run` as needed. The Windows bundle still carries the
+            standard UEFI compute unlock (FP32 31.7x / DP4A 28.4x over the
+            locked stock driver, zero Xid; A/B matrix:
             efi-unlock/runs/20260910-ab-stock-vs-efi.md).
 
             **New in v1.4.0 — opt-in TPC `all-off` unlock (58 / 60 SM).**
             `50HXUNLK_TPC58.EFI` is shipped as a separate release asset
-            (NOT inside the default one-click bundles). It reuses the 6-gate
+            (the default Linux installer uses NVUU TPC all-off instead;
+            select the repository TPC58 EFI with `--repo-efi --tpc`). It reuses the 6-gate
             signed-Booter payload to open `FLOORSWEEP_PLM 0x210DC`, then
             adaptively scans all six GPCs and clears **all healthy `[OFF]`
             TPCs** (no `[DEF]` TPC ever touched) with strict preflight,
@@ -308,10 +321,10 @@ jobs:
             map, deployment and rollback.
 
             **From v1.3.0 — PCIe Gen3 on Linux: done and hardware-verified.**
-            The Linux `.run` installs the full stack in one go (EFI
-            deploy, then the payload's Linux installer: patched modules,
-            modprobe options, and the staged `cmp50hx-gen3.service`
-            trainer). The EFI opens the PCIe privilege gates and clears
+            The Linux `.run` installs the full stack in one go through the
+            single root `install.sh` (patched modules, modprobe options, the
+            staged `cmp50hx-gen3.service` trainer, NVUU all-gates and codec
+            stage). The EFI opens the PCIe privilege gates and clears
             the three Gen3-disable fuse shadows pre-OS (volatile, no OTP
             writes); the patched driver preserves the adopted Gen3
             capability through GSP boot (patch 10, incl. the PRIV_MISC_1
@@ -325,11 +338,10 @@ jobs:
             from v1.2.0 (`50HXInstaller.exe -gen3`, GEN3 ACHIEVED, pinned
             copies ~11 GB/s).
 
-            Requires UEFI boot
-            with Above 4G Decoding on. Secure Boot can stay on: sign the EFI
-            with your key and enroll its signer in firmware `db`; see the
-            Secure Boot section in the included README. Linux kernel module
-            signing is separate from signing the EFI application.
+            Requires UEFI boot with Above 4G Decoding on. The Linux default
+            (NVUU + codec stage) uses unsigned EFI applications and therefore
+            needs Secure Boot off unless you sign and trust them yourself;
+            kernel module signing is separate.
           files: |
             dist/linux/cmp50hx-unlock-linux.run
             dist/linux/cmp50hx-unlock-linux.tar.gz

@@ -50,19 +50,18 @@ BDF и использует эти значения для повторной п
 
 ## Сборка и установка
 
-Используйте обычный путь CMP 50HX из этого каталога:
+Используйте обычный путь CMP 50HX из корня репозитория:
 
 ```bash
-bash ./build.sh --card cmp50hx
-sudo ./install.sh --card cmp50hx
+sudo bash ./install.sh
 ```
 
 Для 20 ГБ не нужен отдельный флаг. Установщик видит PCI device `10de:1e09`, а
-патч 01 сам использует динамический WPR. После успешной проверки нового модуля
-сделайте его постоянным и перезагрузите систему:
+патч 01 сам использует динамический WPR. Установщик собирает патченные модули,
+ставит их и обновляет initramfs, завершая штатной проверкой
+`PASS_CMP_INITRAMFS`. После успешной установки перезагрузи систему:
 
 ```bash
-sudo /opt/cmp50hx-unlock/install-initramfs.sh
 sudo reboot
 ```
 
@@ -73,14 +72,18 @@ nvidia-smi -L
 nvidia-smi --query-gpu=pci.device_id,memory.total --format=csv
 ```
 
-## Проверенный результат
+## Проверенный результат (эпоха stockflow, четыре карты 20 ГБ)
+
+Это результаты проверки WPR для 20 ГБ до появления NVUU TPC all-off и
+NVDEC/NVENC. Текущий `install.sh` добавляет оба этапа по умолчанию; см.
+[TPC58_RU.md](TPC58_RU.md) и [NVDEC_NVENC_UNLOCK.md](NVDEC_NVENC_UNLOCK.md).
 
 | Проверка | Результат |
 | --- | --- |
 | Динамический WPR / GSP | `REFWSEC_STOCK_WPR_PASS`, `INPLACE_STOCK_BOOTER_AFTER_UNLOCK_PASS`, `CMP50_GSP_READY` |
 | VRAM | Четыре карты, по `20480 MiB` |
 | Вычисления | `PASS_CMP50HX_ISSUE_RATE_AND_COUNTS` |
-| CUDA / Tensor | `3584 / 448` (стоковые 56 SM; opt-in EFI `--tpc58` добавляет +1 здоровый TPC → `3712 / 448`, см. [TPC58_RU.md](TPC58_RU.md)) |
+| CUDA / Tensor | `3584 / 448` (стоковые 56 SM; `--tpc58` и NVUU `tpc_unlock=all-off` добавляют здоровые TPC, см. [TPC58_RU.md](TPC58_RU.md)) |
 | ReBAR | PCI Region 1 и NVIDIA BAR1 по `16384 MiB` |
 | Kernel 138 | Этапы RT-count и ReBAR проверены |
 | Kernel 137 Gen2 | Проверено только на эталонном хосте X99 |
