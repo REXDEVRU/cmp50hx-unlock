@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CMP 50HX (10de:1e09) single Linux installer: kernel stack + EFI/NVUU + codec.
+# CMP 50HX (10de:1e09) single Linux installer: kernel stack + EFI/NVUU + codec/RT.
 # Ubuntu/Debian. One script, one command:
 #
 #   sudo bash ./install.sh
@@ -10,8 +10,9 @@
 #     idle governor and tuning utility (the full Linux stack);
 #   * NVUU v2.3.0-rc6 TU10x all-gates (TPC all-off, quadro=false) with the
 #     current NVUU payload/assets and a UEFI boot entry;
-#   * the codec second-stage EFI (NVDEC0/NVENC0 activation) chained from NVUU.
-# No reboot is performed. The next boot runs NVUU -> codec EFI -> Ubuntu.
+#   * the codec+RT second-stage EFI (NVDEC0/NVENC0 and OPT_SM_TTU_EN activation)
+#     chained from NVUU.
+# No reboot is performed. The next boot runs NVUU -> codec+RT EFI -> Ubuntu.
 #
 # Options:
 #   --card cmp50hx           force the card instead of auto-detecting
@@ -21,14 +22,14 @@
 #                            in default NVUU mode TPC all-off is already enabled
 #   --repo-efi               use the repository-built EFI instead of NVUU
 #                            (standard EFI; with --tpc the single-GPU TPC58 EFI).
-#                            The codec stage is skipped because this EFI does
+#                            The codec+RT stage is skipped because this EFI does
 #                            not open the NVUU all-gates state.
 #   --efi-file FILE          with --repo-efi: deploy this prebuilt/signed EFI
 #                            instead of building the repository EFI
 #   --no-codec               install/update NVUU but leave chain_target at the
-#                            Ubuntu shim (does not build/activate codec stage)
+#                            Ubuntu shim (does not build/activate codec+RT stage)
 #   --no-efi                 install only the kernel/user-space stack
-#   --efi-only               install/update only EFI/NVUU/codec (no kernel stack)
+#   --efi-only               install/update only EFI/NVUU/codec+RT (no kernel stack)
 #   --fb-20g                 pass the 20 GiB WPR hint (fb=20g for --repo-efi;
 #                            fb_gb = 20 in tx.ini for NVUU)
 #   --allow-single-gpu-tpc   with --repo-efi --tpc on a multi-GPU host, allow
@@ -232,7 +233,7 @@ if (( dry_run == 1 )); then
             fi
             printf '+ efibootmgr: create/replace "%s" -> \\EFI\\50HX\\%s, first in BootOrder, BootNext\n' "${repo_boot_label}" "${repo_efi_name}"
             if (( no_codec == 0 )); then
-                printf '  (codec stage skipped: --repo-efi does not provide NVUU all-gates)\n'
+                printf '  (codec+RT stage skipped: --repo-efi does not provide NVUU all-gates)\n'
             fi
         else
             if [[ -n "${CMP_NVUU_ZIP:-}" ]]; then
@@ -248,7 +249,7 @@ if (( dry_run == 1 )); then
                 printf '+ tx.ini: tpc_unlock = all-off, quadro = false\n'
             fi
             if (( no_codec == 1 )); then
-                printf '+ chain_target = %s (codec disabled by --no-codec)\n' "${shim_chain_target}"
+                printf '+ chain_target = %s (codec+RT disabled by --no-codec)\n' "${shim_chain_target}"
             else
                 printf '+ build/install codec-fuse/50HXCODEC.EFI -> ESP:EFI/50HX/%s\n' "${codec_efi_name}"
                 printf '+ tx.ini: chain_target = %s\n' "${codec_chain_target}"
@@ -383,7 +384,7 @@ exec > >(tee -a "${install_dir}/logs/install-${ts}.log") 2>&1
 if (( efi_only == 0 )); then
     log "CMP 50HX full install start: card ${card}, driver ${driver_version}, kernel ${krel}, subsystem ${cmp_subsystem}, gpus=${gpu_count}"
 else
-    log "CMP 50HX EFI/NVUU/codec install start (--efi-only), gpus=${gpu_count}"
+    log "CMP 50HX EFI/NVUU/codec+RT install start (--efi-only), gpus=${gpu_count}"
 fi
 
 if [[ -n "${old_install_dir}" ]]; then
@@ -686,7 +687,7 @@ install_nvuu() {
             cp -a "${ESP_MNT}/tx.ini" "${ESP_MNT}/tx.ini.bak-pre-codec"
             log "saved pre-codec tx.ini as tx.ini.bak-pre-codec"
         fi
-        log "building codec-fuse second-stage EFI"
+        log "building codec-fuse second-stage EFI (NVDEC/NVENC + RT/TTU)"
         if ! (cd "${repo_root}/codec-fuse" && bash ./build.sh) \
                 >"${install_dir}/logs/codec-build-${ts}.log" 2>&1; then
             tail -60 "${install_dir}/logs/codec-build-${ts}.log" >&2 || true
@@ -696,16 +697,16 @@ install_nvuu() {
             "${ESP_MNT}/EFI/50HX/${codec_efi_name}"
         cmp -s "${repo_root}/codec-fuse/50HXCODEC.EFI" \
             "${ESP_MNT}/EFI/50HX/${codec_efi_name}" \
-            || die "codec EFI copy verification failed"
+            || die "codec+RT EFI copy verification failed"
         tx_ini_edit "${ESP_MNT}/tx.ini" set "chain_target=${codec_chain_target}"
-        codec_state="ENABLED (${codec_efi_name} chained after NVUU)"
+        codec_state="ENABLED (NVDEC/NVENC + RT/TTU via ${codec_efi_name} chained after NVUU)"
     fi
 
     sync
     create_boot_entry "${nvuu_boot_label}" "\\EFI\\50HX\\${nvuu_efi_name}" ""
     log "NVUU EFI sha256: $(sha256sum "${ESP_MNT}/EFI/50HX/${nvuu_efi_name}" | awk '{print $1}')"
     if (( no_codec == 0 )); then
-        log "codec EFI sha256: $(sha256sum "${ESP_MNT}/EFI/50HX/${codec_efi_name}" | awk '{print $1}')"
+        log "codec+RT EFI sha256: $(sha256sum "${ESP_MNT}/EFI/50HX/${codec_efi_name}" | awk '{print $1}')"
     fi
     log "tx.ini chain_target: $(grep -aE '^chain_target' "${ESP_MNT}/tx.ini" | tr -d '\r')"
     efi_state="NVUU ${nvuu_version} TU10x all-gates (${nvuu_efi_name})"
@@ -716,7 +717,7 @@ install_repo_efi() {
     if (( tpc == 1 )); then
         if (( gpu_count > 1 )); then
             if (( allow_single_gpu_tpc == 0 )); then
-                die "the repository TPC EFI applies TPC only to the first CMP 50HX (found ${gpu_count}). Use the default NVUU installer (omit --repo-efi) for multi-GPU TPC+codec, or pass --allow-single-gpu-tpc to deploy the single-GPU EFI anyway"
+                die "the repository TPC EFI applies TPC only to the first CMP 50HX (found ${gpu_count}). Use the default NVUU installer (omit --repo-efi) for multi-GPU TPC+codec+RT, or pass --allow-single-gpu-tpc to deploy the single-GPU EFI anyway"
             fi
             log "WARNING: deploying the single-GPU repository TPC EFI on ${gpu_count} cards (--allow-single-gpu-tpc)"
         fi
@@ -753,7 +754,7 @@ install_repo_efi() {
         efi_state="repository standard EFI (${repo_efi_name})"
     fi
     if (( no_codec == 0 )); then
-        log "repository EFI does not provide NVUU all-gates; codec stage skipped (use the default NVUU installer for NVDEC/NVENC)"
+        log "repository EFI does not provide NVUU all-gates; codec+RT stage skipped (use the default NVUU installer for NVDEC/NVENC and RT)"
         codec_state="SKIPPED (--repo-efi: requires NVUU all-gates)"
     else
         codec_state="DISABLED (--repo-efi)"
@@ -1070,7 +1071,7 @@ if (( efi_only == 0 )); then
     echo "Live check   : ${live_check}"
 fi
 echo "EFI/NVUU     : ${efi_state}"
-echo "Codec        : ${codec_state}"
+echo "Codec+RT     : ${codec_state}"
 echo "Repository   : ${repo_root}"
 echo "Installed dir: ${install_dir}"
 echo "Log          : ${install_dir}/logs/install-${ts}.log"
@@ -1078,7 +1079,7 @@ echo
 echo "Next steps:"
 echo "  1. Reboot to load the patched module (if installed) and run the installed EFI boot entry."
 if (( no_efi == 0 && repo_efi == 0 && no_codec == 0 )); then
-    echo "  2. After reboot verify codec with: sudo bash ${verify_script} --functional"
+    echo "  2. After reboot verify codec+RT with: sudo bash ${verify_script} --functional"
 fi
 echo "     Gen3: systemctl status cmp50hx-gen3.service; cat /sys/bus/pci/devices/*/current_link_speed"
 echo
@@ -1092,5 +1093,5 @@ if (( efi_only == 0 )); then
 fi
 if (( no_efi == 0 && repo_efi == 0 )); then
     (( rollback_step == 1 )) || { echo; echo "Rollback:"; rollback_step=1; }
-    echo "  codec   : restore ${ESP_MNT:-/boot/efi}/tx.ini from tx.ini.bak-pre-codec (or rerun install.sh --no-codec)"
+    echo "  codec/RT: restore ${ESP_MNT:-/boot/efi}/tx.ini from tx.ini.bak-pre-codec (or rerun install.sh --no-codec)"
 fi
