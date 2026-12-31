@@ -475,6 +475,9 @@ list_boot_ids() {
         if [[ "${line}" =~ ^Boot([0-9A-F]{4})\*?[[:space:]]+(.*)$ ]]; then
             id="${BASH_REMATCH[1]}"
             text="${BASH_REMATCH[2]}"
+            # efibootmgr separates the label from the file path with a TAB
+            # ("Boot0006* label<TAB>HD(...)"); strip it or no entry ever matches.
+            text="${text%%$'\t'*}"
             if [[ "${text}" == "${label}" ]]; then
                 printf '%s\n' "${id}"
             fi
