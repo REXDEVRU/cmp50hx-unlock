@@ -604,6 +604,24 @@ prepare_nvuu() {
         && -f "${pkg}/EFI/BOOT/BOOTX64.EFI" ]] \
         || die "NVUU archive layout is incomplete"
     chmod +x "${pkg}/make-usbroot.sh" "${pkg}/assets-x86_64-linux"
+    # Work around an NVUU RC6 generator bug: local_gpu_rows() feeds the
+    # first four characters of nvidia-smi stdout into family_of_dev(); with
+    # no usable GPU, nvidia-smi prints "No devices were found" (stdout), so
+    # the device id becomes "node" and generation dies with
+    # '0xnode: value too great for base'. Skip non-hex device ids instead;
+    # the lspci fallback then enumerates the card correctly.
+    python3 - "${pkg}/make-usbroot.sh" <<'PYEOF' \
+        || die "failed to patch NVUU make-usbroot.sh for dead-GPU hosts"
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+s = p.read_text()
+old = '            [ "${#dev}" -eq 4 ] || continue\n'
+new = old + '            case "$dev" in *[!0-9a-f]*) continue ;; esac\n'
+if old not in s:
+    sys.exit("make-usbroot.sh: expected device-id guard anchor not found")
+p.write_text(s.replace(old, new, 1))
+PYEOF
 
     gen="${nvuu_cache}/usbroot"
     work="${nvuu_cache}/inputs"
