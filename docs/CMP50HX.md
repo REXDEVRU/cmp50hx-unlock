@@ -48,36 +48,43 @@ still yields status `6/2` and only those two RM engines, so this is the full
 codec hardware population of the card. The change is volatile, requires the
 NVUU all-gates chain, does not touch OTP/VBIOS, and is independent of the
 kernel package and RT result.
-See [`research/CMP50_CODEC_UNLOCK.md`](research/CMP50_CODEC_UNLOCK.md).
+See [`NVDEC_NVENC_UNLOCK.md`](NVDEC_NVENC_UNLOCK.md).
+
+Historical records below refer to research-workspace paths such as
+`experiments/`, `artifacts/`, and old `packages/` directories. Those directories
+are not shipped in this repository; only paths linked to files present in this
+tree are live links.
 
 ## Target
 
-The target is PCI ID `10de:1e09`, a Turing `TU102` CMP 50HX with 56 SMs and
-3584 CUDA cores. It is not an RTX 2080 die: RTX 2080 uses TU104. The useful
+The stock target is PCI ID `10de:1e09`, a Turing `TU102` CMP 50HX with 56 SMs
+and 3584 CUDA cores. It is not an RTX 2080 die: RTX 2080 uses TU104. The useful
 target is normal RTX-class Turing behavior from the enabled TU102 units, with
-the stock 10 GB memory layout left unchanged.
+the stock 10 GB memory layout left unchanged. The default Linux installer adds
+the pre-OS NVUU `tpc_unlock=all-off` stage; tested cards reach 58-66 SM
+depending on their healthy cut map (see [TPC58.md](TPC58.md); values above
+60 SM remain experimental and require per-card validation).
 
-### End-user all-feature package
+### End-user all-feature installation
 
-[`packages/cmp50hx-all-610.43.03`](../packages/cmp50hx-all-610.43.03/README.md)
-is the single supported build path for all proved CMP 50HX changes. It combines
-the full instruction issue-rate path, the board-scoped 56 RT-core report, and
-the 16 GiB BAR1 ReBAR path, and the board-scoped PCIe Gen2 path in one clean
-patch against NVIDIA's official `610.43.03` source tag. It also checks the
-per-patch source and IDA evidence in
-[`packages/cmp50hx-all-610.43.03/patches/README.md`](../packages/cmp50hx-all-610.43.03/patches/README.md).
-natural 3584 CUDA and 448 Tensor counts after reboot.
+The supported path is the single root [`install.sh`](../install.sh) (or a Linux
+`.run` bundle built from this tree). It installs the patched `610.43.03` kernel
+modules and Linux userspace stack: the full instruction issue-rate path, the
+host RT-count API exposure, 16 GiB ReBAR, the PCIe policy and trainer, the
+optional idle governor and tuning utility. It then provisions NVUU RC6
+all-gates (TPC all-off, `quadro=false`) and the codec second stage. On a stock
+56-SM card the API counts are the expected 3584 CUDA / 448 Tensor; TPC recovery
+raises the SM and Tensor counts per card. See the [main README](../README.md)
+and [docs/LINUX-GEN3.md](LINUX-GEN3.md) for the current procedure and options.
 
-The package checks source and artifact hashes, the running kernel ABI, PCI ID,
-PCI class, and the tested `10de:1554` or `1462:371f` subsystem before install.
-It saves rollback data, does not unload the live driver, and includes one live
-verification command. The full remote build passed on kernel
-`6.8.0-137-generic` on 2026-08-13.
-
-This package does not claim real RT execution, a link wider than x4, or
-display output. The 56 RT-core value opens the host API only; the physical RT
-execution fuse remains closed. NVDEC/NVENC are not part of this kernel
-package; they are activated by the pre-OS
+The installer verifies the pinned source and artifact hashes and the running
+kernel ABI, warns for untested PCI subsystems, saves rollback data, does not
+unload the live driver, and finishes with a live check and initramfs update.
+The historical `packages/cmp50hx-all-610.43.03` package is not shipped in this
+repository; `install.sh` builds from the same patch series. This path does not
+claim real RT execution or display output. The 56 RT-core value opens the host
+API only; the physical RT execution fuse remains closed. NVDEC/NVENC are not
+part of the kernel modules; they are activated by the pre-OS
 [`codec-fuse/`](../codec-fuse/README.md) second stage installed by the
 default `install.sh` alongside NVUU all-gates.
 
@@ -88,8 +95,8 @@ firmware with ReBarDxe 0.3. `ReBarState=32` enables automatic selection of the
 largest size advertised by each device. After reboot, Ryzen 3 2200G Vega BAR0
 was 1 GB and BAR2 was 256 MB, both GPU drivers loaded, and Linux reported zero
 PCI resource-allocation errors. The image hashes, flash path, and full host
-check are in
-[`artifacts/ab350m-ds3h-v2-rebar-f54/VERIFY.md`](../artifacts/ab350m-ds3h-v2-rebar-f54/VERIFY.md).
+check were recorded at `artifacts/ab350m-ds3h-v2-rebar-f54/VERIFY.md` in the
+research workspace (not included in this repository).
 
 The CMP path is now also working, through the NVIDIA kernel module rather than
 UEFI. On PCI ID `10de:1e09`, module parameter `cmp50_rebar_size=8` changes the
@@ -112,8 +119,9 @@ cores. The final all-feature `nvidia.ko` SHA-256 is
 Its latest package rollback is
 `/var/lib/cmp50hx-all/backups/20260813T094002Z`; the original ReBAR-only
 pre-install files remain at `/var/tmp/cmp50-rebar-install-backup-20260813T0745Z`.
-Source, patch, live-swap tool, register proof, and rollback notes are in
-[`experiments/cmp50-rebar-kernel`](../experiments/cmp50-rebar-kernel/README.md).
+Source, patch, live-swap tool, register proof, and rollback notes were kept in
+the research workspace under `experiments/cmp50-rebar-kernel` (not included in
+this repository).
 
 ## Evidence levels
 
@@ -317,8 +325,9 @@ this TU102 path to the alternate OBJFUSE callback was corrected and saved.
 
 BAR0 `0x409670` remains a read-only research point, not an unlock candidate.
 There is no checked firmware use or measured speed limit that supports a write.
-Raw output and hashes are in
-[`artifacts/cmp50-performance-matrix-20260817`](../artifacts/cmp50-performance-matrix-20260817/VERIFY.md).
+Raw output and hashes were recorded at
+`artifacts/cmp50-performance-matrix-20260817/VERIFY.md` in the research
+workspace (not included in this repository).
 
 A short `llama.cpp` hardware smoke test on 2026-08-12 loaded the 12 GB
 `Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf` model with the fit planner using about
@@ -644,8 +653,9 @@ x4 after. Both runs exited with status 0:
 The final clean-package boot logged two `CMP50_GEN2: POLICY_PASS` lines and a
 first-attempt `CMP50_GEN2: RETRAIN_PASS`. It also passed the issue-rate/count
 verifier, kept BAR1 at `16384 MiB`, and had no Xid or AER fault. Exact hashes,
-boot ID, values, and remote log paths are recorded in
-[`experiments/cmp50-pcie-gen2/runs/20260813T0932Z-kernel-gen2/RESULT.md`](../experiments/cmp50-pcie-gen2/runs/20260813T0932Z-kernel-gen2/RESULT.md).
+boot ID, values, and remote log paths were recorded at
+`experiments/cmp50-pcie-gen2/runs/20260813T0932Z-kernel-gen2/RESULT.md` in
+the research workspace (not included in this repository).
 The endpoint and upstream bridge both reported active 5 GT/s x4 status and a
 5 GT/s target. Linux kept the endpoint's early-boot `max_link_speed` sysfs
 cache at 2.5 GT/s, so that stale maximum field is not used as the live gate.
@@ -653,10 +663,11 @@ cache at 2.5 GT/s, so that stale maximum field is not used as the live gate.
 #### Clean split-series reinstall and OpenCL non-regression, 2026-08-17
 
 The package was rebuilt from the clean NVIDIA source archive with all four
-ordered patches, installed through `manage.sh`, rebooted, and verified on the
-remote CMP50HX. Three runs of the same OpenCL-Benchmark binary all exited with
-status `0`. The saved result and raw output are in
-[`experiments/cmp50-opencl-benchmark/runs/20260817T073530-split-install/RESULT.md`](../experiments/cmp50-opencl-benchmark/runs/20260817T073530-split-install/RESULT.md).
+ordered patches, installed through the historical `manage.sh` helper, rebooted,
+and verified on the remote CMP50HX. Three runs of the same OpenCL-Benchmark
+binary all exited with status `0`. The saved result and raw output were kept at
+`experiments/cmp50-opencl-benchmark/runs/20260817T073530-split-install/RESULT.md`
+in the research workspace (not included in this repository).
 
 | Metric | Baseline | Split-series median | Change |
 |---|---:|---:|---:|
@@ -2010,12 +2021,12 @@ wrappers check the patched hashes. System files stay unchanged.
 | Area | Current view | Proof needed |
 |---|---|---|
 | CUDA scalar work | Local stockflow full-speed state is stable | Keep correctness and issue-rate regression tests |
-| Tensor cores | Working: 448 cores and about 107.2 FP16 Tensor TFLOPS | LLM end-to-end tests |
+| Tensor cores | Working: 448 Tensor cores at stock 56 SM (about 107.2 FP16 Tensor TFLOPS); scales with TPC-recovered SMs | LLM end-to-end tests |
 | RT cores | Count 0 -> 56 exposes ray query; first ray opcode raises SM `INVALID_OPCODE`, then FECS stalls and Xid 109 follows | Find the protected opcode-legality state or override |
 | 3D APIs | Vulkan device and ray-query feature exposure work with the count patch | Non-RT Vulkan/OpenGL tests; RT waits for the GR fix |
-| PCIe width | Working at x4; bridge maximum is x8; no width override is used | Board inspection and a separate width experiment for anything above x4 |
-| PCIe speed | Working Gen2 after protected TU102 policy setup and bridge retrain; OpenCL transfer bandwidth doubled | Keep cold-boot, Xid/AER, and transfer-bandwidth regression checks |
-| Display | Display fuse and missing board output path are separate | Fuse read, engine list, board check |
+| PCIe width | Working at x16 where the root port exposes x16; the earlier x4 result used an x4-limited port; no width override is needed | Per-host `LnkCap` check and trainer `CAP_LIMIT` log |
+| PCIe speed | Gen3 x16 verified on Linux where GPU and upstream support it, with Gen2 fallback; OpenCL transfer bandwidth increased | Keep cold-boot, Xid/AER, and transfer-bandwidth regression checks |
+| Display | Software path proven headless; the reference board lacks populated output components | Board population and first lit-sink test; see [research/CMP50_DISPLAY_UNLOCK.md](research/CMP50_DISPLAY_UNLOCK.md) and [research/CMP50_BOARD_POPULATION.md](research/CMP50_BOARD_POPULATION.md) |
 | NVENC/NVDEC | Stock fuse-off (`7/3`); separate pre-OS [`codec-fuse/`](../codec-fuse/README.md) stage clears to `6/0` and exposes NVDEC0/NVENC0 | Verified on three-GPU Linux host (RM, encode/decode, stress, reboot); not in kernel package; other hosts/Windows need validation |
 | CUPTI/Nsight | Working for nvprof 12.0.146, Nsight Compute 2022.4.1, and Nsight Systems 2022.4.2 with private, hash-gated copies; real API, kernel, and SM-counter records captured | Keep system files unchanged and add separate guarded patterns for newer builds |
 | Driver profiler gate | Patch 08 clears the CPU-RM CMP flag for the supported CMP 50HX IDs | Not yet built or live-checked with stock tools; capture CUDA kernel and SM-counter data |
@@ -2051,14 +2062,14 @@ The useful candidates are therefore:
    earlier direct OBJFUSE helper is disabled because its TU102 premise was
    disproved.
 
-The following are currently poor unlock targets: display (`DISPLAY_ENABLED=0`),
-extra SMs, and extra memory. These have a hardware or fuse boundary.
-NVDEC/NVENC were in this list for the stock driver, but on `10de:1e09` the
-fuse-shadow disables are cleared by the separate pre-OS
+Real RT execution, extra memory capacity, display without board population,
+and SMs/TPCs physically marked `[DEF]` remain outside software-only unlock.
+Healthy `[OFF]` TPCs are recoverable pre-OS with NVUU `tpc_unlock=all-off`
+(58-66 SM on tested cards; values above 60 SM remain experimental). NVDEC and
+NVENC are active on `10de:1e09` through the pre-OS
 [`codec-fuse/`](../codec-fuse/README.md) stage (`NVDEC_DISABLE=0x6`,
-`NVENC_DISABLE=0x0`); see
-[`research/CMP50_CODEC_UNLOCK.md`](research/CMP50_CODEC_UNLOCK.md). PCIe Gen2
-is no longer in this list; it is part of the supported all-feature package.
+`NVENC_DISABLE=0x0`); see [`NVDEC_NVENC_UNLOCK.md`](NVDEC_NVENC_UNLOCK.md).
+PCIe Gen3 x16 with Gen2 fallback is part of the supported Linux installer.
 
 ## Read-only baseline
 

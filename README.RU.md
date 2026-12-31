@@ -1,6 +1,6 @@
 # Руководство по разблокировке CMP 50HX 610.43.03
 
-[Инструкция для 20 ГБ](docs/20GB_RU.md) · [English 20 GB guide](docs/20GB.md) · [Linux Gen3 (RU)](docs/LINUX-GEN3.RU.md) · [Linux Gen3 (EN)](docs/LINUX-GEN3.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [+2 SM / 58 SM (EN)](docs/TPC58.md) · [Активация NVDEC/NVENC (EN)](docs/research/CMP50_CODEC_UNLOCK.md)
+[Инструкция для 20 ГБ](docs/20GB_RU.md) · [English 20 GB guide](docs/20GB.md) · [Linux Gen3 (RU)](docs/LINUX-GEN3.RU.md) · [Linux Gen3 (EN)](docs/LINUX-GEN3.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [+2 SM / 58 SM (EN)](docs/TPC58.md) · [Активация NVDEC/NVENC (EN)](docs/NVDEC_NVENC_UNLOCK.md)
 
 Этот репозиторий собирает и устанавливает патченные открытые модули ядра
 NVIDIA `610.43.03` для CMP 50HX (TU102). В руководстве описаны патчи
@@ -8,14 +8,14 @@ NVIDIA `610.43.03` для CMP 50HX (TU102). В руководстве описа
 
 ## Установка в одну команду
 
-Скачайте последний upstream-релиз со страницы
-[nvlight GitHub Releases](https://github.com/nvlight/cmp50hx-unlock/releases/latest)
-— по одному файлу на ОС, одна команда для разблокировки. В этом форке
-рекомендуемый путь — единый установщик [`install.sh`](install.sh) ниже.
-Релизные `.run` архивы содержат тот же скрипт и полное дерево репозитория;
-собрать архивы можно локально через `make release`:
+Текущее дерево исходников ставится единым установщиком [`install.sh`](install.sh)
+ниже. Релизные `.run` архивы, собранные из этого дерева (локально через
+`make release` или workflow по тегу), содержат тот же скрипт и полное дерево
+репозитория. Готовые архивы на
+[странице релизов nvlight](https://github.com/nvlight/cmp50hx-unlock/releases/latest)
+могут быть старше описанных здесь единого Linux-установщика и codec-этапа:
 
-| ОС | Скачать | Установка (одна команда) |
+| ОС | Артефакт | Установка (одна команда) |
 |---|---|---|
 | **Linux** | `cmp50hx-unlock-linux.run` | `chmod +x cmp50hx-unlock-linux.run && sudo ./cmp50hx-unlock-linux.run` |
 | **Windows** | `cmp50hx-unlock-windows.zip` | распаковать, правый клик на `50HXInstaller.exe` → *Запуск от имени администратора* → *Установить* |
@@ -23,7 +23,7 @@ NVIDIA `610.43.03` для CMP 50HX (TU102). В руководстве описа
 Оба архива дают UEFI-разблокировку вычислений (доказано
 на железе: FP32 31.7× и DP4A 28.4× относительно залоченного стокового
 драйвера — см. [A/B-матрицу](efi-unlock/runs/20260910-ab-stock-vs-efi.md)).
-Linux-архив по умолчанию дополнительно разворачивает NVUU all-gates и
+Linux-архив, собранный из этого дерева, по умолчанию дополнительно разворачивает NVUU all-gates и
 codec-этап; Windows-архив по-прежнему несёт штатный EFI.
 **Патчи ядра не нужны.** В Windows установщик
 также выставляет `EnableGpuFirmware=1`, чтобы состояние EFI дожило до
@@ -48,14 +48,15 @@ Gen3-способный root-порт в BIOS. Проверено на `8.0 GT/s
 [руководстве по Gen3 в Linux](docs/LINUX-GEN3.RU.md)
 ([English](docs/LINUX-GEN3.md)).
 
-Из исходников в этом форке одной командой ставится полный стек:
+Из исходников этого репозитория одной командой ставится полный стек:
 
 ```bash
 sudo bash ./install.sh
 ```
 
-По умолчанию скрипт ставит патчи 10/11, RM-хелпер, тренер, idle governor и
-NVreg-опции, затем разворачивает NVUU RC6 TU10x all-gates
+По умолчанию скрипт ставит патчи 10/11, RM-хелпер, тренер, unit idle governor
+(включается только с `--idle-governor`) и NVreg-опции, затем разворачивает
+NVUU RC6 TU10x all-gates
 (`tpc_unlock = all-off`, `quadro = false`) и codec-этап NVDEC/NVENC.
 `--repo-efi` включает EFI репозитория вместо NVUU (обычный, либо с `--tpc`
 single-GPU `50HXUNLK_TPC58.EFI`), `--efi-only` обновляет только
@@ -143,7 +144,7 @@ Ubuntu shim. Он не пишет `FUSE_WDATA`/`CMD_WRITE`, не прожига�
 
 Чистые замеры производительности (фоновые сервисы остановлены, FFmpeg 4.4.2)
 приведены в
-[`docs/research/CMP50_CODEC_UNLOCK.md`](docs/research/CMP50_CODEC_UNLOCK.md#performance-benchmark):
+[`docs/NVDEC_NVENC_UNLOCK.md`](docs/NVDEC_NVENC_UNLOCK.md#performance-benchmark):
 NVENC 1080p60 H.264/HEVC дал 268.6/287.7 fps на GPU против 137.0/26.7 fps на
 CPU; NVDEC без выгрузки кадров — 702.7 fps H.264 1080p60 и 321.5 fps HEVC
 4K30 Main 10, три GPU суммарно — 1874.8 и 835.3 fps.
@@ -164,7 +165,7 @@ sudo bash /opt/cmp50hx-unlock/codec-fuse/verify.sh --functional
 
 Полный механизм, карта регистров, результаты проверок и ограничения:
 [`codec-fuse/README.md`](codec-fuse/README.md) и
-[`docs/research/CMP50_CODEC_UNLOCK.md`](docs/research/CMP50_CODEC_UNLOCK.md)
+[`docs/NVDEC_NVENC_UNLOCK.md`](docs/NVDEC_NVENC_UNLOCK.md)
 (подробная статья на английском).
 
 ## UEFI-разблокировка вычислений (работает, патчи ядра не нужны)
@@ -418,7 +419,12 @@ clock_max = 2100
 
 Настройки живут только до перезагрузки — так задумано.
 
-## Новые результаты производительности
+## Результаты эпохи stockflow (56 SM, до Gen3/TPC/codec)
+
+Это исходные результаты проверки 56-SM stockflow до Gen3-тренера, TPC all-off
+и активации кодеков. Актуальные сводные результаты — в
+[docs/LINUX-GEN3.RU.md](docs/LINUX-GEN3.RU.md#ab-от-полного-стока-до-полного-анлока)
+и [docs/NVDEC_NVENC_UNLOCK.md](docs/NVDEC_NVENC_UNLOCK.md#performance-benchmark).
 
 | Path | Result |
 |---|---:|
@@ -606,8 +612,9 @@ IDA подтверждает штатную политику и соединен
 **L:** установленный пакет сообщает полные поля issue-rate и переживает холодную
 загрузку. Матрица производительности содержит
 `PASS_CMP50HX_ISSUE_RATE_AND_COUNTS`, P0 на частоте 1905 МГц, отсутствие новых
-ошибок NVRM/Xid/AER/PCIe и полезную производительность CUDA/Tensor. См.
-[`artifacts/cmp50-performance-matrix-20260817/VERIFY.md`](../../../artifacts/cmp50-performance-matrix-20260817/VERIFY.md).
+ошибок NVRM/Xid/AER/PCIe и полезную производительность CUDA/Tensor. Исторический
+путь записи — `artifacts/cmp50-performance-matrix-20260817/VERIFY.md` (в этот
+репозиторий не входит).
 
 Результат доказывает, что проверенная карта достигла нужного вычислительного
 состояния. Он не доказывает, что каждое слово синтетической подписи нужно на

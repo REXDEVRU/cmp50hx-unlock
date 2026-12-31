@@ -8,8 +8,8 @@ survives a normal reboot, and is verified with NVIDIA RM, FFmpeg, and
 concurrent encoder load on every GPU.
 
 This is **not** a host-local experiment. The implementation, verifier, and
-documentation live in [`codec-fuse/`](../../codec-fuse/README.md), and the
-single top-level [`install.sh`](../../install.sh) provisions NVUU, builds and
+documentation live in [`codec-fuse/`](../codec-fuse/README.md), and the
+single top-level [`install.sh`](../install.sh) provisions NVUU, builds and
 installs the codec stage, and writes the boot chain by default.
 The feature is independent of the kernel patch series: it does not patch the
 NVIDIA driver, does not modify VBIOS, and does not burn any one-time
@@ -144,8 +144,8 @@ sha256(tx.ini.bak-pre-codec)   44941323ded4dc3ee5db6c79ee933d27ff2cd4eff0c114a06
 
 ## Second-stage EFI implementation
 
-Source: [`codec_clear_efi.c`](../../codec-fuse/codec_clear_efi.c). Build script:
-[`build.sh`](../../codec-fuse/build.sh).
+Source: [`codec_clear_efi.c`](../codec-fuse/codec_clear_efi.c). Build script:
+[`build.sh`](../codec-fuse/build.sh).
 
 The application runs as an x86_64 UEFI application built with gnu-efi. Its
 main path is:
@@ -485,15 +485,15 @@ and live production boot:
 
 Files:
 
-- [`codec_clear_efi.c`](../../codec-fuse/codec_clear_efi.c) — second-stage UEFI application.
-- [`build.sh`](../../codec-fuse/build.sh) — reproducible gnu-efi build.
-- [`install.sh`](../../install.sh) — the single installer (kernel stack + NVUU + codec + boot entry).
-- [`verify.sh`](../../codec-fuse/verify.sh) — read-only host verification and optional codec smoke tests.
-- [`codec-fuse/README.md`](../../codec-fuse/README.md) — operator quick guide.
+- [`codec_clear_efi.c`](../codec-fuse/codec_clear_efi.c) — second-stage UEFI application.
+- [`build.sh`](../codec-fuse/build.sh) — reproducible gnu-efi build.
+- [`install.sh`](../install.sh) — the single installer (kernel stack + NVUU + codec + boot entry).
+- [`verify.sh`](../codec-fuse/verify.sh) — read-only host verification and optional codec smoke tests.
+- [`codec-fuse/README.md`](../codec-fuse/README.md) — operator quick guide.
 
 Related background in this repository:
 
-- [TPC58 guide](../TPC58.md) — the NVUU/multi-GPU TPC context and why
+- [TPC58 guide](TPC58.md) — the NVUU/multi-GPU TPC context and why
   `tpc_unlock = all-off` is used for all cards.
-- [CMP 50 HX research path](../CMP50HX.md) — register map, RT/display context,
+- [CMP 50 HX research path](CMP50HX.md) — register map, RT/display context,
   and historical codec baseline.

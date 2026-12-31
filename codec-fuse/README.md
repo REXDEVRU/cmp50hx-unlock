@@ -14,7 +14,7 @@ no VBIOS flash, and no `FUSE_WDATA`/`CMD_WRITE` access. The change is volatile
 and is re-applied by the boot chain on every boot.
 
 Full mechanism, register table, test evidence, audit notes, and limitations:
-[`../docs/research/CMP50_CODEC_UNLOCK.md`](../docs/research/CMP50_CODEC_UNLOCK.md).
+[`../docs/NVDEC_NVENC_UNLOCK.md`](../docs/NVDEC_NVENC_UNLOCK.md).
 
 ## Prerequisites
 

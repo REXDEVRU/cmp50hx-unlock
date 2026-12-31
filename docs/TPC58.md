@@ -258,7 +258,7 @@ with bit-4-clear readback accepted (`0xFFFFFFEF`) — the driver logs
 overrides. Stock locked cards (`SS0=0`, `EN_SW_OVERRIDE=0`) never match.
 Do not unload/reload the NVIDIA modules after the EFI writes; cold boot.
 
-From a source checkout of this fork, the complete TPC + Gen3 Linux install is:
+From a source checkout of this repository, the complete TPC + Gen3 Linux install is:
 
 ```bash
 python3 linux-gen3/cmp50hx-tpc-diag.py --verbose   # read-only per-card map

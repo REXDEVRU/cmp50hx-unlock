@@ -14,8 +14,9 @@ systemd-юнит.
 
 > **Установка одной командой из исходников:** из корня репозитория запусти
 > `sudo bash ./install.sh`. Скрипт устанавливает патченные модули,
-> NVreg-опции modprobe, RM-хелпер, пошаговый `cmp50hx-gen3.service` и
-> idle-governor, затем разворачивает NVUU RC6 TU10x all-gates
+> NVreg-опции modprobe, RM-хелпер, пошаговый `cmp50hx-gen3.service` и unit
+> idle-governor (включается только с `--idle-governor`), затем разворачивает
+> NVUU RC6 TU10x all-gates
 > (`tpc_unlock = all-off`, `quadro = false`) и codec-этап NVDEC/NVENC и
 > создаёт загрузочную запись NVUU. `--repo-efi` включает EFI репозитория
 > вместо NVUU (обычный, либо с `--tpc` single-GPU `50HXUNLK_TPC58.EFI`),

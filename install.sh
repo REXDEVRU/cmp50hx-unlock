@@ -46,7 +46,7 @@
 #
 # The default NVUU install needs network access for the pinned NVUU release
 # and its pinned inputs, just as the kernel stack downloads the NVIDIA .run.
-# Details: docs/research/CMP50_CODEC_UNLOCK.md, docs/LINUX-GEN3.md, docs/TPC58.md.
+# Details: docs/NVDEC_NVENC_UNLOCK.md, docs/LINUX-GEN3.md, docs/TPC58.md.
 set -Eeuo pipefail
 
 readonly driver_version="610.43.03"

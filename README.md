@@ -1,4 +1,4 @@
-Русская версия: [README.RU.md](README.RU.md) · [20 GB guide](docs/20GB.md) · [20 GB guide (RU)](docs/20GB_RU.md) · [Linux Gen3 guide](docs/LINUX-GEN3.md) · [Linux Gen3 guide (RU)](docs/LINUX-GEN3.RU.md) · [+2 SM / 58 SM guide](docs/TPC58.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [NVDEC/NVENC guide](docs/research/CMP50_CODEC_UNLOCK.md)
+Русская версия: [README.RU.md](README.RU.md) · [20 GB guide](docs/20GB.md) · [20 GB guide (RU)](docs/20GB_RU.md) · [Linux Gen3 guide](docs/LINUX-GEN3.md) · [Linux Gen3 guide (RU)](docs/LINUX-GEN3.RU.md) · [+2 SM / 58 SM guide](docs/TPC58.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [NVDEC/NVENC guide](docs/NVDEC_NVENC_UNLOCK.md)
 
 # CMP 50HX 610.43.03 unlock guide
 
@@ -8,22 +8,23 @@ status.
 
 ## One-click install
 
-Grab the latest upstream release from
-[nvlight GitHub Releases](https://github.com/nvlight/cmp50hx-unlock/releases/latest)
-— one file per OS, one command to unlock. In this fork the recommended path is
-the single installer [`install.sh`](install.sh) below. Release `.run` bundles
-carry the same script and the full repository payload; bundles may also be
-built locally with `make release`:
+The current source tree is installed by the single [`install.sh`](install.sh)
+below. Release `.run` bundles built from this tree (locally with
+`make release`, or by the tag workflow) embed the same script and the full
+repository payload. Prebuilt bundles on the
+[nvlight releases page](https://github.com/nvlight/cmp50hx-unlock/releases/latest)
+may predate the unified Linux installer and codec activation described here:
 
-| OS | Download | Install (one command) |
+| OS | Artifact | Install (one command) |
 |---|---|---|
 | **Linux** | `cmp50hx-unlock-linux.run` | `chmod +x cmp50hx-unlock-linux.run && sudo ./cmp50hx-unlock-linux.run` |
 | **Windows** | `cmp50hx-unlock-windows.zip` | unzip, right-click `50HXInstaller.exe` → *Run as administrator* → *Install* |
 
 Both bundles deliver the UEFI compute unlock (proven live, FP32 31.7×
 and DP4A 28.4× over the locked stock driver — see [A/B matrix](efi-unlock/runs/20260910-ab-stock-vs-efi.md)).
-The Linux one-click additionally provisions NVUU all-gates and the codec
-stage by default; the Windows bundle still carries the standard EFI.
+The Linux bundle built from this tree additionally provisions NVUU all-gates
+and the codec stage by default; the Windows bundle still carries the standard
+EFI.
 **No kernel patches required** for the compute unlock. PCIe Gen2 is not
 attempted pre-OS (issue #25: the pre-OS retrain hung some Intel X99/X299
 boards and never trained on other hosts); it is applied OS-side — on
@@ -55,14 +56,15 @@ three-card host (kernel 6.8.0-136) and single-card host (kernel
 and verification lines: [Linux PCIe Gen3 guide](docs/LINUX-GEN3.md)
 ([Russian](docs/LINUX-GEN3.RU.md)).
 
-From a source checkout in this fork, one command installs the complete stack:
+From a source checkout in this repository, one command installs the complete stack:
 
 ```bash
 sudo bash ./install.sh
 ```
 
 By default it installs patches 10 and 11, the RM helper, the staged trainer,
-the idle governor and the NVreg options, then provisions NVUU RC6 TU10x
+the idle-governor unit (enabled only with `--idle-governor`), and the NVreg
+options, then provisions NVUU RC6 TU10x
 all-gates (`tpc_unlock = all-off`, `quadro = false`) and the NVDEC/NVENC codec
 stage. Use `--repo-efi` to build/deploy the repository EFI instead of NVUU
 (standard, or `--tpc` for the single-GPU `50HXUNLK_TPC58.EFI`), `--efi-only`
@@ -156,7 +158,7 @@ passed with encoder utilization 71% / 88% / 13%, and the activation persisted
 across a normal reboot with no NVRM Xid or GPU AER errors.
 
 Clean benchmark results (background services stopped, FFmpeg 4.4.2) are in
-[`docs/research/CMP50_CODEC_UNLOCK.md`](docs/research/CMP50_CODEC_UNLOCK.md#performance-benchmark):
+[`docs/NVDEC_NVENC_UNLOCK.md`](docs/NVDEC_NVENC_UNLOCK.md#performance-benchmark):
 NVENC 1080p60 H.264/HEVC reached 268.6/287.7 fps per GPU versus CPU
 137.0/26.7 fps; NVDEC on-GPU reached 702.7 fps H.264 1080p60 and 321.5 fps
 HEVC 4K30 Main 10, with three-GPU aggregates of 1874.8 and 835.3 fps.
@@ -177,7 +179,7 @@ sudo bash /opt/cmp50hx-unlock/codec-fuse/verify.sh --functional
 
 Full mechanism, register map, validation results, and limits:
 [`codec-fuse/README.md`](codec-fuse/README.md) and
-[`docs/research/CMP50_CODEC_UNLOCK.md`](docs/research/CMP50_CODEC_UNLOCK.md).
+[`docs/NVDEC_NVENC_UNLOCK.md`](docs/NVDEC_NVENC_UNLOCK.md).
 
 ## UEFI compute unlock (working, no kernel patches needed)
 
@@ -453,7 +455,12 @@ Key behaviours:
 
 Settings are runtime state and clear on reboot, by design.
 
-## Fresh performance results
+## Stockflow-era performance results (56 SM, before Gen3/TPC/codec)
+
+These are the original 56-SM stockflow validation numbers, before the Gen3
+trainer, TPC all-off, and codec activation. Current combined results are in
+[docs/LINUX-GEN3.md](docs/LINUX-GEN3.md#full-stock-to-full-unlock-opencl-test)
+and [docs/NVDEC_NVENC_UNLOCK.md](docs/NVDEC_NVENC_UNLOCK.md#performance-benchmark).
 
 | Path | Result |
 |---|---:|
@@ -633,8 +640,9 @@ failure/rollback test.
 **L:** The installed package reports full issue-rate fields and survives a cold
 boot. The performance matrix records
 `PASS_CMP50HX_ISSUE_RATE_AND_COUNTS`, P0 at 1905 MHz, no new NVRM/Xid/AER/PCIe
-errors, and useful CUDA/Tensor throughput. See
-[`artifacts/cmp50-performance-matrix-20260817/VERIFY.md`](../../../artifacts/cmp50-performance-matrix-20260817/VERIFY.md).
+errors, and useful CUDA/Tensor throughput. The historical record path is
+`artifacts/cmp50-performance-matrix-20260817/VERIFY.md` (not included in this
+repository).
 
 The result proves the tested card reached the intended compute state. It does
 not prove that every word in the synthetic signature is needed on every TU102

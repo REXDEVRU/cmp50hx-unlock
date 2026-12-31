@@ -16,7 +16,8 @@ A Russian translation is in [`LINUX-GEN3.RU.md`](LINUX-GEN3.RU.md).
 > **One-command source install:** from the repository root run
 > `sudo bash ./install.sh`. It installs the patched modules, the NVreg
 > modprobe options, the RM helper, the staged `cmp50hx-gen3.service` trainer
-> and the idle governor, then provisions NVUU RC6 TU10x all-gates
+> and the idle-governor unit (enabled only with `--idle-governor`), then
+> provisions NVUU RC6 TU10x all-gates
 > (`tpc_unlock = all-off`, `quadro = false`) and the NVDEC/NVENC codec stage,
 > and creates the NVUU boot entry. Use `--repo-efi` to build/deploy the
 > repository EFI instead (standard, or `--tpc` for the single-GPU
