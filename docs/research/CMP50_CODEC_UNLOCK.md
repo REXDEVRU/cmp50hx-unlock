@@ -15,6 +15,27 @@ The feature is independent of the kernel patch series: it does not patch the
 NVIDIA driver, does not modify VBIOS, and does not burn any one-time
 programmable (OTP) fuse.
 
+### Hardware limit: one NVDEC and one NVENC on TU102
+
+The wider disable fields do not represent additional populated engines on this
+die. NVIDIA's [Video Encode and Decode Support Matrix](https://developer.nvidia.com/video-encode-decode-support-matrix)
+lists Quadro RTX 6000/RTX 8000 (TU102) with one NVENC and one NVDEC; its
+GeForce entries, including RTX 2080 Ti and Titan RTX, also list one of each.
+The [NVIDIA GTC 2019 Turing video technologies presentation](https://developer.download.nvidia.com/video/gputechconf/gtc/2019/presentation/s9331-nvidia-gpu-video-technologies-overview-applications-and-optimization-techniques.pdf)
+lists one NVDEC for GeForce RTX and "Turing - others", with multiple NVDECs
+only on Quadro/Tesla TU106 (three) and TU104 (two), and states that Turing has
+a single NVENC engine.
+
+This was checked directly on all three CMP 50HX cards. A test second-stage EFI
+wrote both `OPT_NVDEC_DISABLE` (`0x21378`) and `NVENC_DISABLE` (`0x21414`) to
+zero before OS handoff. Readback changed to `0/0`, but
+`STATUS_OPT_NVDEC` stayed `0x6`, `STATUS_OPT_NVENC` stayed `0x2`, and RM still
+reported only `NVDEC0` and `NVENC0` (`engine_count=9`). The read-only
+`NV_PTOP_DEVICE_INFO` table contained one NVDEC entry and one NVENC0 entry,
+and the NVDEC1/NVDEC2 windows (`0x834000`, `0x838000`) still returned
+`0xbadf1301`. Therefore the production target `0x6`/`0x0` activates every
+codec engine present on the card; there are no additional engines to enable.
+
 ## Short version
 
 On a stock CMP 50HX the codec engines are masked by fuse-shadow registers:
@@ -373,8 +394,11 @@ follows:
 1. **Not standalone.** The codec stage requires NVUU all-gates (or an
    equivalent loader) to leave the gate registers in the exact state above.
    Without them it logs `RESULT SKIP` and does not write.
-2. **Only NVDEC0/NVENC0.** NVDEC1 and NVDEC2 remain unavailable; their windows
-   still read `0xbadf1301`. No attempt was made to enable them.
+2. **One engine of each type.** TU102 contains one NVDEC and one NVENC, and
+   both are active. The NVDEC1/NVDEC2 windows still read `0xbadf1301` because
+   those instances are not present. Clearing every disable bit (`NVDEC=0`,
+   `NVENC=0`) before boot still leaves status `6/2` and exposes no additional
+   RM engines.
 3. **Linux and Ubuntu shim only in this implementation.** The chainload path
    is hard-coded to `\EFI\ubuntu\shimx64.efi`. Other distributions need a
    source change and revalidation. Windows driver/app behavior is not tested.

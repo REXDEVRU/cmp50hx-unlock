@@ -145,9 +145,9 @@ Ubuntu shim. Он не пишет `FUSE_WDATA`/`CMD_WRITE`, не прожига�
 codec EFI, сохраняет `tx.ini.bak-pre-codec` и переводит `chain_target` на
 codec-этап. `--no-codec` оставляет цепочку на Ubuntu shim; `--repo-efi`
 пропускает codec (EFI репозитория не открывает NVUU all-gates); `--efi-only`
-обновляет только EFI/NVUU/codec. Включаются только `NVDEC0`/`NVENC0`;
-предполагается путь Ubuntu shim. Установка/обновление и проверка после
-перезагрузки:
+обновляет только EFI/NVUU/codec. На TU102 есть один NVDEC0 и один NVENC0,
+и оба включаются; предполагается путь Ubuntu shim. Установка/обновление и
+проверка после перезагрузки:
 
 ```bash
 sudo bash ./install.sh

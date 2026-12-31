@@ -123,7 +123,9 @@ then skips the codec stage. Re-running `sudo bash ./install.sh --efi-only`
 ## Limits
 
 - Requires the NVUU all-gates stage in the same boot; it is not standalone.
-- Only `NVDEC0`/`NVENC0` are enabled; NVDEC1/2 remain unavailable.
+- TU102 contains one NVDEC and one NVENC, and both are enabled; NVDEC1/2 and
+  NVENC1 do not exist. Clearing every disable bit to `NVDEC=0`, `NVENC=0`
+  before boot still yields status `6/2` and no additional RM engines.
 - Only `10de:1e09` is targeted; other boards are not validated.
 - x86_64 UEFI, legacy CF8/CFC PCI access, BAR0 below 4 GiB.
 - Ubuntu shim path is hard-coded. Other distributions need a source change.

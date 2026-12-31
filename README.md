@@ -159,8 +159,9 @@ The default one-click install provisions NVUU all-gates, builds and installs
 the codec EFI, saves `tx.ini.bak-pre-codec`, and points `chain_target` at the
 codec stage. `--no-codec` leaves the chain at the Ubuntu shim; `--repo-efi`
 skips codec because the repository EFI does not open the NVUU all-gates state;
-`--efi-only` updates only EFI/NVUU/codec. Only `NVDEC0`/`NVENC0` are enabled,
-and the Ubuntu shim path is assumed. Install or update and verify after reboot:
+`--efi-only` updates only EFI/NVUU/codec. TU102 contains one NVDEC0 and one
+NVENC0, and both are enabled; the Ubuntu shim path is assumed. Install or
+update and verify after reboot:
 
 ```bash
 sudo bash ./install.sh

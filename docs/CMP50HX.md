@@ -43,8 +43,11 @@ every `10de:1e09` card. Readback `6/0` and status `6/2` are verified; a
 mismatch restores the old values. On the three-GPU reference host RM exposes
 `NVDEC0`/`NVENC0` (`engine_count=9`, one class each), the NVDEC0 window
 replaces `0xbadf1301` with live registers, and H.264/HEVC NVENC and NVDEC work
-on every GPU. The change is volatile, requires the NVUU all-gates chain, does
-not touch OTP/VBIOS, and is independent of the kernel package and RT result.
+on every GPU. TU102 contains one NVDEC and one NVENC; an all-zero disable test
+still yields status `6/2` and only those two RM engines, so this is the full
+codec hardware population of the card. The change is volatile, requires the
+NVUU all-gates chain, does not touch OTP/VBIOS, and is independent of the
+kernel package and RT result.
 See [`research/CMP50_CODEC_UNLOCK.md`](research/CMP50_CODEC_UNLOCK.md).
 
 ## Target
