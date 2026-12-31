@@ -184,7 +184,8 @@ release:gitlab:
 
       The Linux payload has one root install.sh (install-gen3.sh removed).
       Default: Linux stack + NVUU v2.3.0-rc6 all-gates (TPC all-off,
-      quadro=false) + NVDEC0/NVENC0 codec stage + boot entry. Options:
+      quadro=false) + NVDEC0/NVENC0 + RT/TTU second stage + boot entry.
+      Options:
       --no-efi, --efi-only, --no-codec, --repo-efi, --tpc, --rebar-32g,
       --fb-20g, --allow-single-gpu-tpc, --dry-run.
 
@@ -194,6 +195,12 @@ release:gitlab:
       Windows still ships the standard UEFI compute unlock (FP32 31.7x /
       DP4A 28.4x over the locked stock driver, zero Xid; A/B matrix:
       efi-unlock/runs/20260910-ab-stock-vs-efi.md).
+
+      New in v1.5.0 — NVDEC/NVENC + RT/TTU activation on Linux (NVUU ->
+      codec+RT EFI -> Ubuntu shim; validated 60 SM, Gen3 x16, codec and
+      Vulkan RT checks PASS, no Xid; see docs/NVDEC_NVENC_UNLOCK.md and
+      docs/RT_UNLOCK.md). On pre-patch-11 installs run the full installer,
+      not --efi-only alone.
 
       New in v1.4.0 — opt-in 50HXUNLK_TPC58.EFI asset (TPC all-off across 6
       GPCs, 58 / 60 SM verified on two cards; see docs/TPC58.md /
