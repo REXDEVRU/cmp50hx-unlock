@@ -634,8 +634,30 @@ prepare_nvuu() {
     NVUU_GEN_DIR="${gen}"
 }
 
+# NVUU leaves the FEAT/FLOORSWEEP PLM gates all-open (0xFFFFFFFF). Only the
+# patch-11 driver accepts that handoff (cmp50_preunlocked_handoff module
+# parameter, set to 1 in /etc/modprobe.d/cmp50hx-unlock.conf by the full
+# installer); older builds (patches 01-10) fail GSP-RM init after an NVUU
+# boot ("SIGNED_EXACT_STATE_MISMATCH" / "Cannot initialize GSP firmware
+# RM") and the GPU disappears from the OS. Refuse to switch the boot entry
+# to NVUU until the installed stack can actually consume it.
+# CMP_SKIP_BOOT_ENTRY=1 (fake-ESP tests) bypasses this check.
+check_nvuu_driver_stack() {
+    [[ "${CMP_SKIP_BOOT_ENTRY:-0}" == "1" ]] && return 0
+    local mod_path
+    mod_path="$(modinfo -n nvidia 2>/dev/null || true)"
+    [[ -n "${mod_path}" && -f "${mod_path}" ]] \
+        || die "NVUU EFI needs the patched nvidia module (patch 11) but none is installed for kernel ${krel}; run the full installer without --efi-only first"
+    modinfo -p nvidia 2>/dev/null | grep -q '^cmp50_preunlocked_handoff' \
+        || die "installed nvidia module (${mod_path}) lacks patch 11 (cmp50_preunlocked_handoff); an NVUU boot would leave the GPU unusable by the driver. Rebuild the modules with the full installer (no --efi-only)"
+    grep -qs 'cmp50_preunlocked_handoff=1' /etc/modprobe.d/cmp50hx-unlock.conf \
+        || die "cmp50_preunlocked_handoff=1 is not set in /etc/modprobe.d/cmp50hx-unlock.conf; an NVUU boot would leave the GPU unusable by the driver. Run the full installer (no --efi-only) so it writes the modprobe options"
+    log "NVUU driver stack check PASS: patch 11 present and cmp50_preunlocked_handoff=1"
+}
+
 install_nvuu() {
     local gen backup marker ext
+    check_nvuu_driver_stack
     prepare_nvuu
     gen="${NVUU_GEN_DIR}"
     ensure_esp
