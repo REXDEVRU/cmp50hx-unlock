@@ -1,0 +1,175 @@
+{
+  "benchmark": "Blender Open Data Benchmark (official launcher 3.3.0, local results, not submitted)",
+  "blender_version": "4.2.0",
+  "benchmark_script": "3.1.2",
+  "compute_type": "OPTIX",
+  "scenes": [
+    "monster",
+    "junkshop",
+    "classroom"
+  ],
+  "method": "Official Blender Benchmark CLI, one GPU per run via CUDA_VISIBLE_DEVICES=<GPU UUID>; Score = sum of per-scene samples_per_minute. Two independent runs per GPU at 170 W.",
+  "profile": {
+    "name": "default_170w",
+    "power_limit_w": 170
+  },
+  "gpus": [
+    {
+      "pci": "0000:03:00.0",
+      "uuid": "GPU-ef97cb4e-71db-ad4c-675f-5b24579ee315",
+      "active_sms": 62,
+      "power_limit_w": 170,
+      "runs": [
+        {
+          "score": 2672.2918555079004,
+          "scenes": {
+            "monster": 1078.3792377109949,
+            "junkshop": 827.0074935957448,
+            "classroom": 766.9051242011608
+          },
+          "render_time_s": {
+            "monster": 32.5913,
+            "junkshop": 37.8756,
+            "classroom": 32.0423
+          },
+          "source": "wrapper run 1"
+        },
+        {
+          "score": 2638.5490588001603,
+          "scenes": {
+            "monster": 1042.6133553777843,
+            "junkshop": 829.0986177017327,
+            "classroom": 766.8370857206436
+          },
+          "render_time_s": {
+            "monster": 32.8187,
+            "junkshop": 38.1146,
+            "classroom": 32.0514
+          },
+          "source": "gpu0 repeat"
+        }
+      ],
+      "median_score": 2655.4204571540304,
+      "mean_score": 2655.4204571540304,
+      "min_score": 2638.5490588001603,
+      "max_score": 2672.2918555079004
+    },
+    {
+      "pci": "0000:81:00.0",
+      "uuid": "GPU-1d2cb886-dafd-9cd9-1474-fa0590dd727f",
+      "active_sms": 66,
+      "power_limit_w": 170,
+      "runs": [
+        {
+          "score": 2607.5695023116746,
+          "scenes": {
+            "monster": 1031.4400072376282,
+            "junkshop": 823.2299586505908,
+            "classroom": 752.8995364234555
+          },
+          "render_time_s": {
+            "monster": 32.9323,
+            "junkshop": 38.0401,
+            "classroom": 32.1759
+          },
+          "source": "wrapper run 1"
+        },
+        {
+          "score": 2727.916062761598,
+          "scenes": {
+            "monster": 1152.1669627233857,
+            "junkshop": 822.2327226445838,
+            "classroom": 753.5163773936283
+          },
+          "render_time_s": {
+            "monster": 32.0663,
+            "junkshop": 38.2008,
+            "classroom": 32.1886
+          },
+          "source": "gpu1 repeat"
+        }
+      ],
+      "median_score": 2667.7427825366362,
+      "mean_score": 2667.7427825366362,
+      "min_score": 2607.5695023116746,
+      "max_score": 2727.916062761598
+    },
+    {
+      "pci": "0000:82:00.0",
+      "uuid": "GPU-66cd91d4-aa43-3601-392e-de7ff2214b19",
+      "active_sms": 60,
+      "power_limit_w": 170,
+      "runs": [
+        {
+          "score": 2632.5017767427034,
+          "scenes": {
+            "monster": 1051.184261406939,
+            "junkshop": 823.1962383511021,
+            "classroom": 758.1212769846627
+          },
+          "render_time_s": {
+            "monster": 32.428,
+            "junkshop": 38.1366,
+            "classroom": 32.1101
+          },
+          "source": "wrapper run 1"
+        },
+        {
+          "score": 2755.8313213281926,
+          "scenes": {
+            "monster": 1179.8776541817062,
+            "junkshop": 819.8966347908413,
+            "classroom": 756.0570323556453
+          },
+          "render_time_s": {
+            "monster": 32.0021,
+            "junkshop": 38.9752,
+            "classroom": 32.1081
+          },
+          "source": "gpu2 repeat"
+        }
+      ],
+      "median_score": 2694.166549035448,
+      "mean_score": 2694.166549035448,
+      "min_score": 2632.5017767427034,
+      "max_score": 2755.8313213281926
+    }
+  ],
+  "all_run_scores": [
+    2672.2918555079004,
+    2638.5490588001603,
+    2607.5695023116746,
+    2727.916062761598,
+    2632.5017767427034,
+    2755.8313213281926
+  ],
+  "median_of_all_runs": 2655.4204571540304,
+  "median_of_gpu_means": 2667.7427825366362,
+  "reference_rtx2080ti": {
+    "source": "Blender Open Data public query API",
+    "url": "https://opendata.blender.org/benchmarks/query/?compute_type=OPTIX&device_name=NVIDIA+GeForce+RTX+2080+Ti&blender_version=4.2.0&group_by=device_name&response_type=datatables",
+    "device": "NVIDIA GeForce RTX 2080 Ti",
+    "blender_version": "4.2.0",
+    "compute_type": "OPTIX",
+    "median_score_all_os": 2798.3139249098467,
+    "samples_all_os": 111,
+    "median_score_linux": 2813.902890963493,
+    "samples_linux": 15
+  },
+  "ratios": {
+    "median_of_all_runs_vs_all_os_median": 0.9489358693876992,
+    "median_of_gpu_means_vs_all_os_median": 0.9533393515248947,
+    "median_of_all_runs_vs_linux_median": 0.9436787835435225,
+    "per_run_vs_all_os_median": [
+      0.9549649993590315,
+      0.9429067394163672,
+      0.9318359456027374,
+      0.9748427574470521,
+      0.9407456945087084,
+      0.9848184997389016
+    ]
+  },
+  "power_profile": {
+    "power_limit_w": 170
+  }
+}
