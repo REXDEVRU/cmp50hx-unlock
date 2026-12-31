@@ -869,7 +869,14 @@ if (( efi_only == 0 )); then
     for mod in nvidia nvidia-uvm nvidia-modeset nvidia-drm nvidia-peermem; do
         path="$(modinfo -n "${mod}" 2>/dev/null || true)"
         [[ -n "${path}" && -f "${path}" ]] || continue
-        [[ "${path}" == "${dest_dir}/${mod}.ko" ]] && continue
+        if [[ "${path}" == "${dest_dir}/${mod}.ko" ]]; then
+            # Previous build already lives at the destination: back it up
+            # before overwriting, or a driver rollback becomes impossible.
+            mkdir -p "${backup_dir}$(dirname "${path}")"
+            cp -a "${path}" "${backup_dir}${path}"
+            log "backed up ${path} (previous build at destination)"
+            continue
+        fi
         mkdir -p "${backup_dir}$(dirname "${path}")"
         case "${path}" in
             "${dest_dir}"/*)
@@ -1098,9 +1105,12 @@ if (( efi_only == 0 )); then
 else
     backup_dir="(not used; --efi-only)"
 fi
-verify_script="${install_dir}/codec-fuse/verify.sh"
+# Prefer the tree this run actually installed from: with --efi-only the
+# /opt tree may be an older release whose verify.sh knows nothing about
+# the codec/RT stage that was just deployed.
+verify_script="${repo_root}/codec-fuse/verify.sh"
 if [[ ! -f "${verify_script}" ]]; then
-    verify_script="${repo_root}/codec-fuse/verify.sh"
+    verify_script="${install_dir}/codec-fuse/verify.sh"
 fi
 
 echo
