@@ -165,6 +165,11 @@ Booter и применяет TPC только к **первой найденно
 RESULT` в `50hx_log.txt` и CUDA `multiProcessorCount` для каждого устройства;
 один успешный `[tpcall]` не означает, что TPC включён на всех картах.
 
+Установщик `install.sh` по умолчанию уже разворачивает NVUU v2.3.0-rc6 TU10x
+`all-gates` для всех карт, пишет `tpc_unlock = all-off` и `quadro = false` и
+добавляет codec-этап. Ручные шаги с NVUU/USB-root ниже сохранены для
+нестандартных или offline-раскладок.
+
 Чтобы включить TPC на всех картах, используй [nv-uefi-unlocker
 (NVUU)](https://github.com/physicsdolphin/nv-uefi-unlocker) `v2.3.0-rc6`: он
 обрабатывает все обнаруженные CMP 50HX за одну загрузку. Именно этот
@@ -202,10 +207,12 @@ printf '\r\ntpc_unlock = all-off\r\nquadro = false\r\n' >> usbroot/tx.ini
 через `diag-unlock.py`, `nvidia-smi` и compute-стресс перед постоянным
 использованием.
 
-Теперь `install-gen3.sh --tpc` не разворачивает single-GPU EFI
-репозитория, если обнаружено больше одной CMP 50HX. Для Linux-стека
-используй `--no-efi` и установи NVUU отдельно; `--allow-single-gpu-tpc` —
-только явный override для намеренного теста single-GPU EFI на таком хосте.
+`install.sh --repo-efi --tpc` не разворачивает single-GPU EFI репозитория,
+если обнаружено больше одной CMP 50HX. Используй путь по умолчанию
+`sudo bash ./install.sh` (NVUU all-gates с `tpc_unlock = all-off` и
+`quadro = false` на всех картах плюс codec); `--allow-single-gpu-tpc` —
+только явный override для намеренного теста single-GPU EFI такого
+репозитория.
 
 ## Откат и ограничения
 
@@ -254,13 +261,15 @@ stockflow ROP-транзакцию, которая перезаписала бы
 
 ```bash
 python3 linux-gen3/cmp50hx-tpc-diag.py --verbose   # карта TPC, только чтение
-sudo bash ./install-gen3.sh --tpc                 # стек + TPC EFI + cold boot
+sudo bash ./install.sh                            # стек + NVUU all-gates + codec + cold boot
 ```
 
-`install-gen3.sh --tpc` собирает `50HXUNLK_TPC58.EFI`, ставит патченный
-Linux-стек (включая патч 11 и `cmp50_preunlocked_handoff=1`) и разворачивает
-EFI. На уже установленном стеке используй `sudo bash ./install-gen3.sh
---efi-only --tpc`.
+`install.sh` по умолчанию разворачивает NVUU v2.3.0-rc6 TU10x `all-gates`
+(`tpc_unlock = all-off`, `quadro = false`) для всех карт, устанавливает
+codec-этап и создаёт загрузочную запись NVUU. Для single-GPU
+`50HXUNLK_TPC58.EFI` из репозитория используй
+`sudo bash ./install.sh --repo-efi --tpc`; этот режим пропускает codec-этап.
+На уже установленном стеке добавь `--efi-only` с теми же режимами.
 
 ## Ссылки
 

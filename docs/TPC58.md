@@ -166,6 +166,11 @@ count and use the driver's normal stockflow handoff. Check the `[tpcall]
 RESULT` blocks in `50hx_log.txt` and query CUDA `multiProcessorCount` per
 device; do not assume that one successful `[tpcall]` covers every GPU.
 
+The default top-level `install.sh` already provisions NVUU v2.3.0-rc6 TU10x
+`all-gates` for all cards, writes `tpc_unlock = all-off` and `quadro = false`,
+and adds the codec stage. The manual NVUU/USB-root steps below are retained
+for custom or offline layouts.
+
 For TPC on every card, use [nv-uefi-unlocker
 (NVUU)](https://github.com/physicsdolphin/nv-uefi-unlocker) `v2.3.0-rc6`,
 which processes all detected CMP 50HX cards in one boot. This is the loader
@@ -202,10 +207,12 @@ Values above 60 SM remain experimental; validate each host's topology with
 `diag-unlock.py`, `nvidia-smi` and a compute stress test before relying on
 it.
 
-`install-gen3.sh --tpc` refuses to deploy the repository's single-GPU EFI
-when more than one CMP 50HX is present. Use `--no-efi` for the Linux stack
-and deploy NVUU separately; `--allow-single-gpu-tpc` is only an explicit
-override for intentionally testing the single-GPU EFI on such a host.
+`install.sh --repo-efi --tpc` refuses to deploy the repository's single-GPU
+EFI when more than one CMP 50HX is present. Use the default `sudo bash
+./install.sh` (NVUU all-gates with `tpc_unlock = all-off` and
+`quadro = false` on every card, plus codec); `--allow-single-gpu-tpc` is only
+an explicit override for intentionally testing the repository single-GPU EFI
+on such a host.
 
 ## Rollback and limits
 
@@ -255,13 +262,15 @@ From a source checkout of this fork, the complete TPC + Gen3 Linux install is:
 
 ```bash
 python3 linux-gen3/cmp50hx-tpc-diag.py --verbose   # read-only per-card map
-sudo bash ./install-gen3.sh --tpc                 # stack + TPC EFI + cold boot
+sudo bash ./install.sh                            # stack + NVUU all-gates + codec + cold boot
 ```
 
-`install-gen3.sh --tpc` builds `50HXUNLK_TPC58.EFI`, installs the patched
-Linux stack (including patch 11 and `cmp50_preunlocked_handoff=1`), and deploys
-the EFI.  On an already installed stack use `sudo bash ./install-gen3.sh
---efi-only --tpc`.
+The default `install.sh` provisions NVUU v2.3.0-rc6 TU10x `all-gates`
+(`tpc_unlock = all-off`, `quadro = false`) for every card, installs the codec
+stage and creates the NVUU boot entry. To build and deploy the repository's
+single-GPU `50HXUNLK_TPC58.EFI` instead (single-GPU hosts), run `sudo bash
+./install.sh --repo-efi --tpc`; that mode skips the codec stage. On an already
+installed stack use `--efi-only` with the same mode options.
 
 ## References
 

@@ -164,6 +164,14 @@ byte-identical to the 40HX project's blobs (the TU102 Booter hash
 
 Tested end-to-end on Ubuntu 24.04 (kernel 6.8.0-139) on the .224 host.
 
+**Full one-command stack:** from the repository root run
+`sudo bash ./install.sh`. By default it installs the patched Linux stack,
+provisions NVUU v2.3.0-rc6 TU10x all-gates (TPC all-off, `quadro = false`),
+and builds/installs the NVDEC/NVENC codec second stage. The manual steps
+below describe the bare repository standard EFI; the same deployment is
+available as `sudo bash ./install.sh --repo-efi` (or
+`--efi-only --repo-efi` on an existing stack).
+
 ### 0. Firmware prerequisites (all required)
 
 - **Above 4G Decoding: on** — all exploit buffers live above 4 GB; without
@@ -187,7 +195,8 @@ sudo sbctl create-keys                 # once, if you do not already have keys
 sudo sbctl enroll-keys --microsoft     # keep Microsoft's boot certificates
 ./build.sh
 sudo bash ./sign-efi.sh
-sudo bash ./install-linux.sh --efi ./50HXUNLK.signed.EFI
+# from the repository root:
+sudo bash ./install.sh --efi-only --repo-efi --efi-file ./efi-unlock/50HXUNLK.signed.EFI
 ```
 
 Key enrollment may require firmware Setup Mode and a firmware confirmation.

@@ -7,8 +7,10 @@ the NVUU all-gates pre-OS loader. The activation is applied on every boot,
 survives a normal reboot, and is verified with NVIDIA RM, FFmpeg, and
 concurrent encoder load on every GPU.
 
-This is **not** a host-local experiment. The implementation, installer,
-verifier, and documentation live in [`codec-fuse/`](../../codec-fuse/README.md).
+This is **not** a host-local experiment. The implementation, verifier, and
+documentation live in [`codec-fuse/`](../../codec-fuse/README.md), and the
+single top-level [`install.sh`](../../install.sh) provisions NVUU, builds and
+installs the codec stage, and writes the boot chain by default.
 The feature is independent of the kernel patch series: it does not patch the
 NVIDIA driver, does not modify VBIOS, and does not burn any one-time
 programmable (OTP) fuse.
@@ -208,10 +210,11 @@ The same pattern is logged for `81:00.0` and `82:00.0`.
 
 ## Build, install, verify, and roll back
 
-Run these commands on the target Linux host. The installer modifies the ESP
-and therefore needs root; `verify.sh` also needs root to read `resource0`.
+Run these commands on the target Linux host from the repository or unpacked
+`.run` payload root. The single top-level `install.sh` modifies the ESP and
+therefore needs root; `verify.sh` also needs root to read `resource0`.
 
-### Build
+### Build (also done automatically by install.sh)
 
 Requirements: `build-essential` and `gnu-efi` headers/startup objects. The
 reference build used Ubuntu 22.04's gnu-efi 3.0.13.
@@ -236,37 +239,39 @@ and the build flags are the audited inputs.
 
 Prerequisites:
 
-- NVUU RC6 (or another all-gates loader with the exact same gate contract) is
-  installed as `\EFI\50HX\50HXUNLK-NVUU.EFI` and is the active boot path;
-- `\tx.ini` exists and has a `chain_target` line (the original Ubuntu shim
-  target in the reference setup);
-- `\EFI\ubuntu\shimx64.efi` exists on the same ESP.
+- Ubuntu shim at `\EFI\ubuntu\shimx64.efi` on the ESP;
+- UEFI boot with Secure Boot off (the NVUU and codec EFI apps are unsigned);
+- root and network access for the first install: `install.sh` downloads the
+  pinned NVUU release and its pinned inputs, just as it downloads the NVIDIA
+  `.run` for the kernel stack. `CMP_NVUU_ZIP=/path/to/release.zip` can supply
+  the NVUU archive locally (its SHA-256 is still verified).
 
 ```bash
-sudo ./install.sh --esp /boot/efi
+sudo bash ./install.sh
 sudo reboot
-sudo ./verify.sh --esp /boot/efi --functional
+sudo bash /opt/cmp50hx-unlock/codec-fuse/verify.sh --functional
 ```
 
-`install.sh` builds the EFI, saves the original `tx.ini` once as
-`tx.ini.bak-pre-codec`, installs `50HXCODEC.EFI` as
-`\EFI\50HX\50HXUNLK-CODEC.EFI`, and changes only the `chain_target` line. It
-preserves CRLF formatting and leaves BootOrder/boot entries untouched. It is
-safe to re-run: it keeps the original backup and only updates the EFI if the
-target line is already set.
+The default top-level installer downloads NVUU v2.3.0-rc6 and generates the
+TU10x all-gates layout, writes `tpc_unlock = all-off` and `quadro = false`
+into `tx.ini`, builds `50HXCODEC.EFI`, saves the pre-codec `tx.ini` once as
+`tx.ini.bak-pre-codec`, installs the codec EFI as
+`\EFI\50HX\50HXUNLK-CODEC.EFI`, sets `chain_target` to the codec EFI, and
+creates the `50HX Unlock NVUU TPC` boot entry first in `BootOrder` with
+`BootNext` pointing at it. Unrelated `tx.ini` keys/comments and CRLF line
+endings are preserved. Re-running is idempotent and keeps the original backup.
 
-Options:
+The top-level options relevant to this stage:
 
 | Option | Effect |
 |---|---|
-| `--esp DIR` | use a different ESP mount point |
-| `--efi FILE` | install a prebuilt EFI and skip `build.sh` |
-| `--no-build` | use `./50HXCODEC.EFI` without rebuilding |
+| `--efi-only` | update only EFI/NVUU/codec (skip kernel/user-space stack) |
+| `--no-codec` | keep NVUU all-gates but leave `chain_target` at the Ubuntu shim |
+| `--repo-efi` | use the repository-built EFI instead of NVUU; codec stage is skipped |
+| `--fb-20g` | set `fb_gb = 20` in `tx.ini` |
 | `--dry-run` | print the planned changes without writing |
-| `--revert` | restore `tx.ini` from `tx.ini.bak-pre-codec` |
 
-`install.sh` refuses to run if the NVUU EFI or `tx.ini` is missing. After a
-successful install, reboot once and check the ESP log and `verify.sh`.
+After a successful install, reboot once and check the ESP log and `verify.sh`.
 
 ### Host verification
 
@@ -304,17 +309,19 @@ value, NVDEC0 window, or codec smoke test fails.
 
 ### Disable only the codec stage
 
-Restore the original `chain_target` and reboot:
+Keep NVUU/TPC/Gen3 configured but point the chain back to the Ubuntu shim:
 
 ```bash
-sudo ./install.sh --esp /boot/efi --revert
+sudo bash ./install.sh --efi-only --no-codec
 sudo reboot
 ```
 
 This leaves NVUU, TPC `all-off`, Gen3, and the rest of the system stack
-unchanged. The codec EFI opens with fuses `7/3` and no codec engines. A full
-pre-Gen3 snapshot rollback on the reference host also removes the codec EFI
-and its log/backup; see the host-specific rollback notes for the snapshot.
+configured as before. The codec EFI opens with fuses `7/3` and no codec
+engines. Restoring `/boot/efi/tx.ini` from `/boot/efi/tx.ini.bak-pre-codec`
+manually has the same effect. A full pre-Gen3 snapshot rollback on the
+reference host also removes the codec EFI and its log/backup; see the
+host-specific rollback notes for the snapshot.
 
 ### Why the change is volatile
 
@@ -322,8 +329,8 @@ The fuse writes affect volatile shadow registers. A full power cycle returns
 the cards to `NVDEC=0x7`, `NVENC=0x3`, and no codec engines, while the next
 NVUU boot re-applies the codec stage and brings them back. `tx.ini` remains
 the permanent chain configuration; to stop re-applying the codec activation,
-remove the stage from the chain (`--revert`) rather than merely power-cycling
-the host.
+use `sudo bash ./install.sh --efi-only --no-codec` (or restore `tx.ini.bak-pre-codec`)
+rather than merely power-cycling the host.
 
 ## Validation evidence
 
@@ -354,11 +361,11 @@ above.
 Before deploying the guarded build, the repository scripts were tested as
 follows:
 
-- `bash -n` on `build.sh`, `install.sh`, and `verify.sh`;
-- a fake-ESP install with `--efi`, verifying byte-exact preservation of the
-  original `tx.ini` in `tx.ini.bak-pre-codec`, CRLF retention, idempotent
-  re-install, and `--revert` restoring the exact original bytes;
-- production `--dry-run` confirming the planned path and existing backup;
+- `bash -n` on the repository installer/build scripts and `verify.sh`;
+- isolated fake-ESP generation of NVUU all-gates from the pinned release,
+  checking the NVUU and codec EFI hashes and `tx.ini` contents;
+- fake-ESP re-run, `--no-codec` revert, custom-key preservation, and
+  `--repo-efi` path checks;
 - production guarded build, install, reboot, and `verify.sh --functional`.
 
 ## Known limitations and unresolved risks
@@ -403,8 +410,9 @@ and live production boot:
   `RESULT FAIL`; `verify.sh` rejects `FAIL`/`SKIP` logs and stale/missing pass
   counts;
 - EEPROM/OTP writes (`FUSE_WDATA`/`CMD_WRITE`) are never performed;
-- `install.sh` preserves the original `tx.ini` exactly once and restores it
-  byte-for-byte in `--revert`;
+- the top-level `install.sh` provisions NVUU from the pinned release, saves
+  `tx.ini.bak-pre-codec` exactly once, preserves unrelated `tx.ini` keys and
+  CRLF line endings, and sets ordinary single installer options;
 - the build uses `-Wall -Wextra -Werror`;
 - the production binary deployed for the final test is the guarded build
   `0239f287...`; the earlier `5c9a34e8...` binary is retained only as a
@@ -414,7 +422,7 @@ Files:
 
 - [`codec_clear_efi.c`](../../codec-fuse/codec_clear_efi.c) — second-stage UEFI application.
 - [`build.sh`](../../codec-fuse/build.sh) — reproducible gnu-efi build.
-- [`install.sh`](../../codec-fuse/install.sh) — ESP install/update/revert.
+- [`install.sh`](../../install.sh) — the single installer (kernel stack + NVUU + codec + boot entry).
 - [`verify.sh`](../../codec-fuse/verify.sh) — read-only host verification and optional codec smoke tests.
 - [`codec-fuse/README.md`](../../codec-fuse/README.md) — operator quick guide.
 

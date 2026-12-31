@@ -23,7 +23,7 @@ usage() {
 $PROG --tar <payload.tar.gz> --out <installer.run> [options]
 
 Options:
-  --tar FILE        Payload tarball (install.sh + blobs + patch + module tarball).
+  --tar FILE        Payload tarball (single root install.sh + full repo tree).
   --out FILE        Self-extracting installer output.
   --name NAME       Friendly installer name (default: cmp50hx-unlock).
   --version V       Version string (default: from CMP_VERSION env or "dev").

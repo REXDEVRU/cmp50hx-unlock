@@ -35,8 +35,8 @@ above and is per-card (never force `[DEF]` TPCs). See
 [`TPC58.md`](TPC58.md) / [`TPC58_RU.md`](TPC58_RU.md).
 
 **2026-12-30 addendum — NVDEC/NVENC activation (production-verified):** a
-separate opt-in second-stage pre-OS EFI
-([`codec-fuse/`](../codec-fuse/README.md)) runs after the NVUU all-gates
+second-stage pre-OS EFI ([`codec-fuse/`](../codec-fuse/README.md)) is built
+and installed by the default single `install.sh` and runs after the NVUU all-gates
 loader and clears the volatile fuse-shadow bits `OPT_NVDEC_DISABLE`
 (`0x21378`) `0x7 -> 0x6` and `OPT_NVENC_DISABLE` (`0x21414`) `0x3 -> 0x0` on
 every `10de:1e09` card. Readback `6/0` and status `6/2` are verified; a
@@ -74,8 +74,9 @@ verification command. The full remote build passed on kernel
 This package does not claim real RT execution, a link wider than x4, or
 display output. The 56 RT-core value opens the host API only; the physical RT
 execution fuse remains closed. NVDEC/NVENC are not part of this kernel
-package; they are activated separately by the pre-OS
-[`codec-fuse/`](../codec-fuse/README.md) second stage.
+package; they are activated by the pre-OS
+[`codec-fuse/`](../codec-fuse/README.md) second stage installed by the
+default `install.sh` alongside NVUU all-gates.
 
 ### Host ReBAR state
 

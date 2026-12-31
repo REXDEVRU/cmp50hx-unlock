@@ -14,13 +14,16 @@ the boot-time trainer and the systemd unit.
 A Russian translation is in [`LINUX-GEN3.RU.md`](LINUX-GEN3.RU.md).
 
 > **One-command source install:** from the repository root run
-> `sudo bash ./install-gen3.sh`. It installs the patched modules, the NVreg
+> `sudo bash ./install.sh`. It installs the patched modules, the NVreg
 > modprobe options, the RM helper, the staged `cmp50hx-gen3.service` trainer
-> and the idle governor, then builds and deploys the standard Gen3 EFI.
-> Use `--tpc` to build and deploy the opt-in TPC all-off EFI
-> (`50HXUNLK_TPC58.EFI`), `--efi-only` to switch only the EFI, `--no-efi` to
-> skip EFI deployment, `--rebar-32g` / `--fb-20g` for those hardware options,
-> or `--dry-run` to print the plan. TPC safety, register map and limits:
+> and the idle governor, then provisions NVUU RC6 TU10x all-gates
+> (`tpc_unlock = all-off`, `quadro = false`) and the NVDEC/NVENC codec stage,
+> and creates the NVUU boot entry. Use `--repo-efi` to build/deploy the
+> repository EFI instead (standard, or `--tpc` for the single-GPU
+> `50HXUNLK_TPC58.EFI`), `--no-codec` to leave the chain at the Ubuntu shim,
+> `--efi-only` to update only EFI/NVUU/codec, `--no-efi` to skip EFI
+> deployment, `--rebar-32g` / `--fb-20g` for those hardware options, or
+> `--dry-run` to print the plan. TPC safety, register map and limits:
 > [`TPC58.md`](TPC58.md) / [`TPC58_RU.md`](TPC58_RU.md). BIOS settings and
 > final verification remain manual. `CMP_INSTALL_DIR=/path` stages the
 > repository tree outside the default `/opt/cmp50hx-unlock` (useful when a
@@ -250,22 +253,20 @@ the old userspace Gen3 service before the NVIDIA driver is loaded: touching GPU
 BAR0 while the driver has not initialized the GPU causes AER and leaves
 GSP/RM in a state where Gen3 will not train.
 
-The one-command installer builds and deploys the Gen3 payload automatically.
-For a manual EFI-only deployment, build the payload and use the repository
-EFI installer:
+The one-command installer builds and deploys the EFI payload automatically.
+To update only the repository EFI on an existing stack:
 
 ```bash
-make efi
-sudo bash efi-unlock/install-linux.sh
+sudo bash ./install.sh --efi-only --repo-efi
 ```
 
-`install-linux.sh` copies the payload to `\EFI\50HX\50HXUNLK.EFI`, creates the
-`50HX Unlock` boot entry, places it first in `BootOrder`, and sets `BootNext`
-for the next boot. On the tested host the existing canonical entry pointed at
-`\EFI\50HX\50HXUNLK.EFI`, so replacing the file in place kept
-`BootOrder` unchanged (`BootCurrent: 0006`, `Boot0006 "50HX Unlock"`).
-Secure Boot must be off or the EFI must be signed with a certificate enrolled
-in firmware `db`; otherwise firmware will refuse the payload.
+`install.sh` builds the repository payload, copies it to
+`\EFI\50HX\50HXUNLK.EFI`, creates the `50HX Unlock` boot entry, places it first
+in `BootOrder`, and sets `BootNext` for the next boot. Add `--tpc` to select
+the repository TPC58 build. The default installer instead deploys NVUU
+all-gates plus the codec stage under the `50HX Unlock NVUU TPC` entry. Secure
+Boot must be off or the selected EFI must be signed with a certificate
+enrolled in firmware `db`; otherwise firmware will refuse the payload.
 
 ### 3. Patched kernel modules
 
@@ -277,22 +278,23 @@ bash build.sh
 sudo test -d "artifacts/610.43.03-$(uname -r)" && echo artifact-present
 ```
 
-The recommended source install is the one-command wrapper from the repository
-root:
+The single source installer from the repository root is:
 
 ```bash
-sudo bash ./install-gen3.sh
+sudo bash ./install.sh
 ```
 
-It runs `install.sh --idle-governor`, which builds patches 10 and 11,
-installs the patched modules and the Gen3 userspace stack, then builds and
-deploys the standard Gen3 EFI. Use `--tpc` to build and deploy the opt-in TPC
-EFI instead, `--efi-only` to deploy only the EFI on an already installed
-stack, or `--no-efi` to install only the Linux stack. To install the Linux
-stack manually without EFI deployment:
+It builds patches 10 and 11, installs the patched modules and the Gen3
+userspace stack, then provisions NVUU RC6 TU10x all-gates (TPC all-off,
+`quadro = false`) and the NVDEC/NVENC codec stage, and creates the NVUU boot
+entry. Use `--repo-efi` for the repository EFI instead (standard, or `--tpc`
+for single-GPU TPC58), `--no-codec` to omit the codec chain step, `--efi-only`
+to deploy only EFI/NVUU/codec on an already installed stack, or `--no-efi` to
+install only the Linux stack. To install the Linux stack manually without EFI
+deployment:
 
 ```bash
-sudo bash install.sh --idle-governor
+sudo bash install.sh --no-efi --idle-governor
 ```
 
 The installer writes `cmp50_pcie_gen3=1` and
@@ -327,14 +329,13 @@ For the combined path, read the TPC map first (read-only BAR0):
 python3 linux-gen3/cmp50hx-tpc-diag.py --verbose
 ```
 
-Then either use `sudo bash ./install-gen3.sh --tpc` on a single-GPU host to
-build and deploy this repository's TPC all-off EFI, or install the NVUU RC6
-EFI separately with `tpc_unlock=all-off` and `quadro=false`; on a multi-GPU
-host NVUU is required for TPC on every card. Patch 11 accepts both handoffs.
-Place the TPC EFI entry first in `BootOrder` and keep the repository's
-`50HX Unlock` entry second as the fallback. Entry numbers vary by host. The
-test host used Boot0005 for NVUU and Boot0004 for `50HX Unlock`. A cold boot is
-required; do not unload and reload the NVIDIA modules after the EFI writes.
+Then run `sudo bash ./install.sh` for the default NVUU RC6 all-gates path
+(`tpc_unlock = all-off`, `quadro = false`; required to TPC-unlock every card on
+a multi-GPU host), or `sudo bash ./install.sh --repo-efi --tpc` to build and
+deploy this repository's single-GPU TPC58 EFI. Patch 11 accepts both handoffs.
+The installer places the selected boot entry first in `BootOrder` and sets
+`BootNext`; entry numbers vary by host. A cold boot is required; do not unload
+and reload the NVIDIA modules after the EFI writes.
 
 ### 4. Linux userspace tools
 
@@ -552,7 +553,9 @@ commands. Those commands are host-specific. The portable proof is the sysfs /
 - `linux-gen3/cmp50hx-rm-pcie.c` — minimal RM `SET_PCIE_SPEED` helper;
 - `linux-gen3/cmp50hx-gen3.service` — systemd unit for the trainer;
 - `linux-gen3/cmp50hx-tpc-diag.py` — read-only TPC fuse/OPT map diagnostic;
-- `install-gen3.sh` — one-command Linux stack + Gen3/TPC EFI source installer;
+- `install.sh` — the single installer: Linux stack + NVUU all-gates +
+  NVDEC/NVENC codec stage + boot entry (with `--repo-efi` / `--tpc` for the
+  repository EFI variants);
 - `patches/cmp50hx/11-cmp50-preunlocked-handoff.patch` — preserves pre-OS TPC
   shadows and supports NVUU RC6 / repository EFI handoff;
 - `docs/LINUX-GEN3.md` — this English guide;

@@ -9,3 +9,4 @@ efi-unlock/blobs/v67_payload_gen3.bin
 codec-fuse/*.o
 codec-fuse/*.so
 codec-fuse/50HXCODEC.EFI
+codec-fuse/50HXCODEC.EFI.sha256

@@ -11,16 +11,19 @@ status.
 Grab the latest upstream release from
 [nvlight GitHub Releases](https://github.com/nvlight/cmp50hx-unlock/releases/latest)
 — one file per OS, one command to unlock. In this fork the recommended path is
-the source installer [`install-gen3.sh`](install-gen3.sh) below
-(release bundles may also be built locally with `make release`):
+the single installer [`install.sh`](install.sh) below. Release `.run` bundles
+carry the same script and the full repository payload; bundles may also be
+built locally with `make release`:
 
 | OS | Download | Install (one command) |
 |---|---|---|
 | **Linux** | `cmp50hx-unlock-linux.run` | `chmod +x cmp50hx-unlock-linux.run && sudo ./cmp50hx-unlock-linux.run` |
 | **Windows** | `cmp50hx-unlock-windows.zip` | unzip, right-click `50HXInstaller.exe` → *Run as administrator* → *Install* |
 
-Both bundles ship the same UEFI compute unlock (proven live, FP32 31.7×
+Both bundles deliver the UEFI compute unlock (proven live, FP32 31.7×
 and DP4A 28.4× over the locked stock driver — see [A/B matrix](efi-unlock/runs/20260910-ab-stock-vs-efi.md)).
+The Linux one-click additionally provisions NVUU all-gates and the codec
+stage by default; the Windows bundle still carries the standard EFI.
 **No kernel patches required** for the compute unlock. PCIe Gen2 is not
 attempted pre-OS (issue #25: the pre-OS retrain hung some Intel X99/X299
 boards and never trained on other hosts); it is applied OS-side — on
@@ -52,18 +55,20 @@ three-card host (kernel 6.8.0-136) and single-card host (kernel
 and verification lines: [Linux PCIe Gen3 guide](docs/LINUX-GEN3.md)
 ([Russian](docs/LINUX-GEN3.RU.md)).
 
-From a source checkout in this fork, one command installs the Linux stack
-and builds/deploys the Gen3 EFI:
+From a source checkout in this fork, one command installs the complete stack:
 
 ```bash
-sudo bash ./install-gen3.sh
+sudo bash ./install.sh
 ```
 
-Use `--tpc` for the opt-in TPC all-off EFI, `--efi-only` to change only the
-EFI, `--no-efi` for the Linux stack alone, `--rebar-32g` for a 32 GiB BAR1,
-`--fb-20g` for the 20 GiB WPR override, or `--dry-run` to print the plan.
-The source wrapper installs patches 10 and 11, the RM helper, the staged
-trainer, the idle governor and the NVreg options, then deploys the EFI.
+By default it installs patches 10 and 11, the RM helper, the staged trainer,
+the idle governor and the NVreg options, then provisions NVUU RC6 TU10x
+all-gates (`tpc_unlock = all-off`, `quadro = false`) and the NVDEC/NVENC codec
+stage. Use `--repo-efi` to build/deploy the repository EFI instead of NVUU
+(standard, or `--tpc` for the single-GPU `50HXUNLK_TPC58.EFI`), `--efi-only`
+to update only EFI/NVUU/codec, `--no-efi` for the Linux stack alone,
+`--no-codec` to leave the chain at the Ubuntu shim, `--rebar-32g` for a 32 GiB
+BAR1, `--fb-20g` for the 20 GiB WPR hint, or `--dry-run` to print the plan.
 The latest hardware-verified measurements are recorded in the
 [Linux Gen3 guide](docs/LINUX-GEN3.md#full-stock-to-full-unlock-opencl-test).
 
@@ -85,9 +90,12 @@ A separate opt-in EFI build (`efi-unlock/build.sh --tpc58` →
 **`tpc_unlock=all-off`** to the TU102 floorsweep shadows pre-OS: every
 healthy `[OFF]` TPC is enabled (never `[DEF]`), taking the cards from
 **56 SM (28/36 TPC, 3584 CUDA)** to **58 SM (card A)** and **60 SM (card B,
-30/36 TPC, 3840 CUDA)**. The stock one-click bundles keep the standard
-56 SM build; this build is opt-in because the `[OFF]`/`[DEF]` cut map is
-**per-card** and forcing a `[DEF]` TPC crashes the driver.
+30/36 TPC, 3840 CUDA)**. The repository's `50HXUNLK_TPC58.EFI` remains a
+separate release asset; the default Linux `install.sh` uses NVUU all-gates
+with `tpc_unlock = all-off` on every GPU, while `--repo-efi --tpc` selects
+this single-GPU repository build. The Windows bundle keeps the standard 56 SM
+EFI. TPC is always per-card because the `[OFF]`/`[DEF]` cut map is
+**individual** and forcing a `[DEF]` TPC crashes the driver.
 
 Mechanism: the 6-gate V67 payload (signed Booter ROP) opens
 `FLOORSWEEP_PLM 0x210DC`; `u40x_tpc58_apply()` checks global preflight
@@ -115,21 +123,23 @@ Before enabling TPC, read the per-card fuse map without modifying the GPU:
 python3 linux-gen3/cmp50hx-tpc-diag.py --verbose
 ```
 
-Then install/switch the TPC EFI with `sudo bash ./install-gen3.sh --tpc`.
-The repository's `50HXUNLK_TPC58.EFI` and the external NVUU RC6 handoff are
-both accepted by patch 11. A cold boot is required. Values above 60 SM per
-card are experimental upstream and need validation. The current EFI applies
-TPC to the first detected CMP 50HX per boot; on a multi-GPU host use NVUU RC6
-with `tpc_unlock = all-off` and `quadro = false` so every card receives TPC
-(see [Multi-GPU hosts](docs/TPC58.md#multi-gpu-hosts)), and verify CUDA
+Then install/switch the stack with `sudo bash ./install.sh` (default: NVUU RC6
+all-gates with `tpc_unlock = all-off` and `quadro = false` on every GPU, plus
+the codec stage), or use `sudo bash ./install.sh --repo-efi --tpc` for the
+repository single-GPU `50HXUNLK_TPC58.EFI`. Patch 11 accepts both handoffs.
+A cold boot is required. Values above 60 SM per card are experimental upstream
+and need validation. The repository EFI applies TPC to the first detected CMP
+50HX per boot; on a multi-GPU host use the default NVUU path (see
+[Multi-GPU hosts](docs/TPC58.md#multi-gpu-hosts)), and verify CUDA
 `multiProcessorCount` on each device.
 
 ## Optional NVDEC/NVENC activation (production-verified)
 
 **Done and verified on a three-GPU CMP 50HX production host.** A separate
-opt-in second-stage EFI, [`codec-fuse/`](codec-fuse/README.md),
-runs immediately after the NVUU all-gates loader. It clears the volatile
-fuse-shadow disables on every `10de:1e09` card:
+second-stage EFI in [`codec-fuse/`](codec-fuse/README.md) is built and
+installed by the single [`install.sh`](install.sh); it runs immediately after
+the NVUU all-gates loader. It clears the volatile fuse-shadow disables on every
+`10de:1e09` card:
 
 - `NV_FUSE_OPT_NVDEC_DISABLE` (`0x21378`): `0x7 -> 0x6`
 - `NVENC_DISABLE` (`0x21414`): `0x3 -> 0x0`
@@ -145,16 +155,17 @@ all three GPUs. An 8-second concurrent 1080p60 H.264 encode on all three GPUs
 passed with encoder utilization 71% / 88% / 13%, and the activation persisted
 across a normal reboot with no NVRM Xid or GPU AER errors.
 
-This feature is separate from the one-click bundles and the kernel patch
-series. It requires the NVUU all-gates boot chain (with `tpc_unlock = all-off`)
-and the Ubuntu shim path; only `NVDEC0`/`NVENC0` are enabled. Build, install,
-verify, and rollback:
+The default one-click install provisions NVUU all-gates, builds and installs
+the codec EFI, saves `tx.ini.bak-pre-codec`, and points `chain_target` at the
+codec stage. `--no-codec` leaves the chain at the Ubuntu shim; `--repo-efi`
+skips codec because the repository EFI does not open the NVUU all-gates state;
+`--efi-only` updates only EFI/NVUU/codec. Only `NVDEC0`/`NVENC0` are enabled,
+and the Ubuntu shim path is assumed. Install or update and verify after reboot:
 
 ```bash
-cd codec-fuse
-sudo ./install.sh --esp /boot/efi
+sudo bash ./install.sh
 sudo reboot
-sudo ./verify.sh --esp /boot/efi --functional
+sudo bash /opt/cmp50hx-unlock/codec-fuse/verify.sh --functional
 ```
 
 Full mechanism, register map, validation results, and limits:
@@ -290,15 +301,17 @@ On a fresh Ubuntu or Debian system with a CMP 50HX (`10de:1e09`) installed:
 ```bash
 git clone https://github.com/REXDEVRU/cmp50hx-unlock.git
 cd cmp50hx-unlock
-sudo bash ./install-gen3.sh
+sudo bash ./install.sh
 ```
 
-`install-gen3.sh` installs the build tools and NVIDIA `610.43.03` userland
-from the official `.run` package, builds and installs the patched modules with
-a backup, writes the modprobe options (including the Gen3/TPC registry keys),
-installs the RM helper, the staged `cmp50hx-gen3.service` trainer and the idle
-governor, then builds and deploys the Gen3 EFI payload. It never reboots or
-unloads a loaded driver and ends with a best-effort live check.
+`install.sh` is the single installer. It installs the build tools and NVIDIA
+`610.43.03` userland from the official `.run` package, builds and installs the
+patched modules with a backup, writes the modprobe options (including the
+Gen3/TPC registry keys), installs the RM helper, the staged
+`cmp50hx-gen3.service` trainer and the idle governor, then provisions NVUU
+RC6 TU10x all-gates, builds/installs the codec second stage and creates the
+NVUU boot entry. It never reboots or unloads a loaded driver and ends with a
+best-effort live check.
 
 The trainer waits for forced P8, primes the Gen3 target through RM
 `SET_PCIE_SPEED(2)`/`(3)` and runs the policy/root-port retrain. It respects
@@ -307,10 +320,11 @@ per-card GPU/upstream `LnkCap` limits: a Gen2-limited card is reported as
 [Linux PCIe Gen3 guide](docs/LINUX-GEN3.md) for BIOS requirements and
 verification.
 
-Useful wrapper options: `--tpc` (opt-in TPC all-off EFI), `--efi-only` (change
-only EFI), `--no-efi` (Linux stack only), `--rebar-32g`, `--fb-20g`, and
-`--dry-run`. For the Linux stack alone you can also run
-`sudo bash install.sh --idle-governor`.
+Useful options: `--repo-efi` (use the repository EFI instead of NVUU; with
+`--tpc` build the single-GPU TPC58 EFI), `--no-codec`, `--efi-only`
+(EFI/NVUU/codec only), `--no-efi` (Linux stack only), `--rebar-32g`,
+`--fb-20g`, and `--dry-run`. For the Linux stack alone use
+`sudo bash ./install.sh --no-efi --idle-governor`.
 
 When the installer prints `PASS_CMP_INITRAMFS`, reboot to load the patched
 module at boot:
