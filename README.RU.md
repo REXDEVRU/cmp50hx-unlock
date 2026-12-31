@@ -286,7 +286,7 @@ GSP-RM, поэтому решением по энергопотреблению 
 На чистой системе Ubuntu или Debian с установленной CMP 50HX (`10de:1e09`):
 
 ```bash
-git clone https://github.com/REXDEVRU/cmp50hx-unlock.git
+git clone https://github.com/nvlight/cmp50hx-unlock.git
 cd cmp50hx-unlock
 sudo bash ./install.sh
 ```

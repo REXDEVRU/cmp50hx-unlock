@@ -308,7 +308,7 @@ benchmark was run. See [`docs/P2P.md`](docs/P2P.md) for setup and limits.
 On a fresh Ubuntu or Debian system with a CMP 50HX (`10de:1e09`) installed:
 
 ```bash
-git clone https://github.com/REXDEVRU/cmp50hx-unlock.git
+git clone https://github.com/nvlight/cmp50hx-unlock.git
 cd cmp50hx-unlock
 sudo bash ./install.sh
 ```

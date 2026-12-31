@@ -3,7 +3,7 @@
 # Ubuntu/Debian. One script, one command:
 #
 #   sudo bash ./install.sh
-#   curl -fsSL https://raw.githubusercontent.com/REXDEVRU/cmp50hx-unlock/master/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/nvlight/cmp50hx-unlock/master/install.sh | sudo bash
 #
 # What it installs by default:
 #   * patched NVIDIA 610.43.03 kernel modules, userland, Gen3 trainer,
@@ -50,7 +50,7 @@
 set -Eeuo pipefail
 
 readonly driver_version="610.43.03"
-readonly repo_tarball="${CMP_REPO_TARBALL:-https://github.com/REXDEVRU/cmp50hx-unlock/archive/refs/heads/master.tar.gz}"
+readonly repo_tarball="${CMP_REPO_TARBALL:-https://github.com/nvlight/cmp50hx-unlock/archive/refs/heads/master.tar.gz}"
 readonly nvidia_run_url="https://us.download.nvidia.com/XFree86/Linux-x86_64/${driver_version}/NVIDIA-Linux-x86_64-${driver_version}.run"
 # SHA-256 of the .run package above, pinned from the official download.
 readonly nvidia_run_sha256="45e2d4c134a23c35e50f253a4aa63e7e5e8d17e3d185d4a07c8a58e9612ed392"
