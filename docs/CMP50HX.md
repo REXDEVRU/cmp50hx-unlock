@@ -2056,9 +2056,8 @@ The useful candidates are therefore:
    EFI also writes `OPT_SM_TTU_EN` (`0x21168`) after NVUU Row-0/1 re-sense,
    which makes the Turing ray opcodes executable. Ray-query, stress, reboot
    persistence and the RTX 2080 Ti reference comparison are in
-   [RT_UNLOCK.md](RT_UNLOCK.md) and
-   [benchmarks](benchmarks/README.md). Patching the later exception or Xid
-   reporter was not needed.
+   [RT_UNLOCK.md](RT_UNLOCK.md#performance-benchmarks). Patching the later
+   exception or Xid reporter was not needed.
 2. **CMP profiler compatibility — solved for the tested CUDA 12 tools.** RM
    still reports `CMP_SKU=1`, but private, hash-gated copies now clear the
    product-policy state in CUPTI 12.0.146, Nsight Compute 2022.4.1, and Nsight

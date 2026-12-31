@@ -1,9 +1,8 @@
 # CMP 50HX RT functional probe and benchmarks
 
 Headless Vulkan ray-query probe/benchmark and automation for the official
-Blender Open Data benchmark. Activation details and measured results live in
-[`docs/RT_UNLOCK.md`](../../docs/RT_UNLOCK.md) and
-[`docs/benchmarks/`](../../docs/benchmarks/).
+Blender Open Data benchmark. Activation details and the comparative RT
+performance table live in [`docs/RT_UNLOCK.md`](../../docs/RT_UNLOCK.md#performance-benchmarks).
 
 ## Requirements
 

@@ -174,8 +174,24 @@ codec guard succeeds, by writing `OPT_SM_TTU_EN` (`0x21168`) to `1` after
 NVUU's Row-0/1 fuse re-sense. The RT write is fail-closed, verified by
 readback, survives normal reboots, and is exercised by controlled Vulkan
 ray-query tests and official Blender Benchmark 4.2.0 OptiX measurements; see
-[docs/RT_UNLOCK.md](docs/RT_UNLOCK.md). Install or update and verify after
-reboot:
+[docs/RT_UNLOCK.md](docs/RT_UNLOCK.md).
+
+RT performance (Blender Benchmark 4.2.0, OptiX, scenes `monster`, `junkshop`,
+`classroom`; Score = sum of samples/min):
+
+| Configuration | Score | vs RTX 2080 Ti |
+|---|---:|---:|
+| CMP 50 HX, 170 W default (median of 6 runs, 2 per GPU) | 2655.42 | 94.9% |
+| CMP 50 HX, 225 W maximum (median of 3 runs) | 2783.91 | 99.5% |
+| RTX 2080 Ti, public Blender Open Data median, 111 results | 2798.31 | 100% |
+
+The 2080 Ti row is an external reference, not a same-host measurement; the
+public median is not normalized by power limit (reference VBIOS: 250 W target,
+280 W maximum). The 225 W CMP run was temporary and the cards were restored to
+170 W. Full conditions and reproduction: [docs/RT_UNLOCK.md](docs/RT_UNLOCK.md)
+and [`tools/rt-bench/`](tools/rt-bench/README.md).
+
+Install or update and verify after reboot:
 
 ```bash
 sudo bash ./install.sh
