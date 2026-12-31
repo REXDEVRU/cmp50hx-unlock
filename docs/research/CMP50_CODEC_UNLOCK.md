@@ -229,6 +229,47 @@ cards processed: 3
 
 The same pattern is logged for `81:00.0` and `82:00.0`.
 
+## Performance benchmark
+
+Measured on the reference three-GPU host (3x CMP 50HX, NVIDIA 610.43.03,
+FFmpeg 4.4.2, 2x Xeon E5-2680 v4 / 56 threads). `llama-server.service` and
+`cmp-idle-governor.service` were stopped for the run; the cards stayed at P3
+with 1890-1935 MHz SM, 5000 MHz memory, and the 170 W limit. GPU processes
+were pinned to physical cards by UUID. Every run exited zero and reported the
+expected frame count.
+
+| Operation | CPU software | NVENC/NVDEC, one GPU (min / avg / max) | Three GPUs parallel | Speedup, one / three GPUs |
+|---|---:|---:|---:|---:|
+| H.264 encode, 1080p60, 6 Mbps | libx264 `veryfast`: 137.01 fps | 266.37 / 268.59 / 271.52 fps | 710.82 fps | 1.96x / 5.19x |
+| HEVC encode, 1080p60, 6 Mbps | libx265 `medium`: 26.66 fps | 284.93 / 287.69 / 289.61 fps | 754.89 fps | 10.79x / 28.32x |
+| H.264 decode, 1080p60, 12 Mbps | native `h264`, 4 threads: 528.22 fps | 696.97 / 702.73 / 709.03 fps | 1874.81 fps | 1.33x / 3.55x |
+| HEVC 4K30 Main 10 decode, 20 Mbps | native `hevc`, 8 threads: 123.59 fps | 318.75 / 321.51 / 324.43 fps | 835.29 fps | 2.60x / 6.76x |
+
+Encoding used 1200 frames at 1080p60, CBR 6 Mbps; NVENC used preset P5 / HQ.
+Decoding used 3000 H.264 frames and 1200 HEVC frames. The NVDEC rows use
+`-hwaccel cuda -hwaccel_output_format cuda`, keeping decoded frames in GPU
+memory and measuring the decoder itself. CPU decode threads were tuned because
+FFmpeg's software decoders are slower with all 56 threads: the best results
+were 4 threads for H.264 and 8 threads for HEVC (56 threads gave 334.10 and
+35.15 fps). CPU presets are common software presets, not a claim of identical
+output quality.
+
+With `-c:v h264_cuvid` / `hevc_cuvid` outputting frames to system memory,
+single-GPU rates were 717.79 / 580.10 / 715.96 fps for H.264 and
+309.02 / 150.12 / 312.94 fps for HEVC; three-GPU aggregate was 1485.82 fps
+for H.264 and 319.36 fps for HEVC. That path includes a GPU-to-host copy of
+every frame and is sensitive to NUMA/memory placement; it is not the NVDEC
+engine limit. With on-GPU output, all three cards are within about 2% and
+three-GPU scaling reaches 86.6-88.9% of the sum of single-GPU rates.
+
+The cards had 66 / 62 / 60 active SMs (GPU0 / GPU1 / GPU2). Codec throughput
+does not correlate with that count: the 60-SM GPU2 slightly exceeded the 62-SM
+GPU1 for HEVC NVENC, HEVC NVDEC, and H.264 NVDEC. NVDEC/NVENC are
+fixed-function engines independent of the shader SM array. Both background
+services were restored after the measurements; `llama-server` returned to
+`/health=200`, links remained Gen3 x16, and there were no NVRM Xid or GPU AER
+errors.
+
 ## Build, install, verify, and roll back
 
 Run these commands on the target Linux host from the repository or unpacked

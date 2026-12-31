@@ -141,6 +141,13 @@ Ubuntu shim. Он не пишет `FUSE_WDATA`/`CMD_WRITE`, не прожига�
 загрузкой энкодеров 71% / 88% / 13%; режим сохраняется после обычной
 перезагрузки, без NVRM Xid и ошибок GPU AER.
 
+Чистые замеры производительности (фоновые сервисы остановлены, FFmpeg 4.4.2)
+приведены в
+[`docs/research/CMP50_CODEC_UNLOCK.md`](docs/research/CMP50_CODEC_UNLOCK.md#performance-benchmark):
+NVENC 1080p60 H.264/HEVC дал 268.6/287.7 fps на GPU против 137.0/26.7 fps на
+CPU; NVDEC без выгрузки кадров — 702.7 fps H.264 1080p60 и 321.5 fps HEVC
+4K30 Main 10, три GPU суммарно — 1874.8 и 835.3 fps.
+
 Установка по умолчанию сама разворачивает NVUU all-gates, собирает и ставит
 codec EFI, сохраняет `tx.ini.bak-pre-codec` и переводит `chain_target` на
 codec-этап. `--no-codec` оставляет цепочку на Ubuntu shim; `--repo-efi`

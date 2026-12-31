@@ -155,6 +155,12 @@ all three GPUs. An 8-second concurrent 1080p60 H.264 encode on all three GPUs
 passed with encoder utilization 71% / 88% / 13%, and the activation persisted
 across a normal reboot with no NVRM Xid or GPU AER errors.
 
+Clean benchmark results (background services stopped, FFmpeg 4.4.2) are in
+[`docs/research/CMP50_CODEC_UNLOCK.md`](docs/research/CMP50_CODEC_UNLOCK.md#performance-benchmark):
+NVENC 1080p60 H.264/HEVC reached 268.6/287.7 fps per GPU versus CPU
+137.0/26.7 fps; NVDEC on-GPU reached 702.7 fps H.264 1080p60 and 321.5 fps
+HEVC 4K30 Main 10, with three-GPU aggregates of 1874.8 and 835.3 fps.
+
 The default one-click install provisions NVUU all-gates, builds and installs
 the codec EFI, saves `tx.ini.bak-pre-codec`, and points `chain_target` at the
 codec stage. `--no-codec` leaves the chain at the Ubuntu shim; `--repo-efi`
