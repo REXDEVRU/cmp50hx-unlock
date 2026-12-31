@@ -1,0 +1,58 @@
+{
+  "source": "Blender Open Data public query API (response_type=datatables)",
+  "device": "NVIDIA GeForce RTX 2080 Ti",
+  "blender_version": "4.2.0",
+  "compute_type": "OPTIX",
+  "queries": [
+    {
+      "scope": "all_os",
+      "url": "https://opendata.blender.org/benchmarks/query/?compute_type=OPTIX&device_name=NVIDIA+GeForce+RTX+2080+Ti&blender_version=4.2.0&group_by=device_name&response_type=datatables",
+      "columns": [
+        "Device Name",
+        "Median Score",
+        "Number of Benchmarks"
+      ],
+      "rows": [
+        [
+          "NVIDIA GeForce RTX 2080 Ti",
+          2798.3139249098467,
+          111
+        ]
+      ]
+    },
+    {
+      "scope": "Linux",
+      "url": "https://opendata.blender.org/benchmarks/query/?compute_type=OPTIX&device_name=NVIDIA+GeForce+RTX+2080+Ti&blender_version=4.2.0&group_by=device_name&response_type=datatables&operating_system=Linux",
+      "columns": [
+        "Device Name",
+        "Median Score",
+        "Number of Benchmarks"
+      ],
+      "rows": [
+        [
+          "NVIDIA GeForce RTX 2080 Ti",
+          2813.902890963493,
+          15
+        ]
+      ]
+    },
+    {
+      "scope": "Windows",
+      "url": "https://opendata.blender.org/benchmarks/query/?compute_type=OPTIX&device_name=NVIDIA+GeForce+RTX+2080+Ti&blender_version=4.2.0&group_by=device_name&response_type=datatables&operating_system=Windows",
+      "columns": [
+        "Device Name",
+        "Median Score",
+        "Number of Benchmarks"
+      ],
+      "rows": [
+        [
+          "NVIDIA GeForce RTX 2080 Ti",
+          2792.8393631625804,
+          96
+        ]
+      ]
+    }
+  ],
+  "score_definition": "Estimated Cycles path-tracing samples per minute, summed over monster, junkshop and classroom (https://opendata.blender.org/about).",
+  "notes": "External public reference collected from the Blender Open Data API; no RTX 2080 Ti was benchmarked locally."
+}

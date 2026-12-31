@@ -1,0 +1,208 @@
+{
+  "benchmark": "cmp50hx-vk-rayquery-microbench",
+  "metric": "ray queries per second (one hit + one miss per invocation, atomics enabled)",
+  "stability_limit_max_over_min": 1.1,
+  "stable": true,
+  "generated_utc": "2026-12-31T04:04:49.721893+00:00",
+  "gpus": [
+    {
+      "pci": "0000:03:00.0",
+      "uuid": "GPU-ef97cb4e-71db-ad4c-675f-5b24579ee315",
+      "invocations": [
+        {
+          "median_mrays_per_s": 159.306,
+          "mrays_per_s": [
+            157.947,
+            158.897,
+            159.306,
+            160.479,
+            162.296
+          ],
+          "ray_queries_total": 20480000,
+          "rays_per_round": 4096000,
+          "groups": 4096,
+          "iterations": 500,
+          "warmup": 3,
+          "rounds": 5,
+          "source_log": "0000_03_00.0-inv1.log"
+        },
+        {
+          "median_mrays_per_s": 159.044,
+          "mrays_per_s": [
+            159.013,
+            159.028,
+            159.044,
+            159.13,
+            159.136
+          ],
+          "ray_queries_total": 20480000,
+          "rays_per_round": 4096000,
+          "groups": 4096,
+          "iterations": 500,
+          "warmup": 3,
+          "rounds": 5,
+          "source_log": "0000_03_00.0-inv2.log"
+        },
+        {
+          "median_mrays_per_s": 164.179,
+          "mrays_per_s": [
+            164.046,
+            164.175,
+            164.179,
+            164.226,
+            164.518
+          ],
+          "ray_queries_total": 20480000,
+          "rays_per_round": 4096000,
+          "groups": 4096,
+          "iterations": 500,
+          "warmup": 3,
+          "rounds": 5,
+          "source_log": "0000_03_00.0-inv3.log"
+        }
+      ],
+      "invocation_medians_mrays_per_s": [
+        159.306,
+        159.044,
+        164.179
+      ],
+      "median_mrays_per_s": 159.306,
+      "spread_ratio": 1.0322866628102914,
+      "stable": true
+    },
+    {
+      "pci": "0000:81:00.0",
+      "uuid": "GPU-1d2cb886-dafd-9cd9-1474-fa0590dd727f",
+      "invocations": [
+        {
+          "median_mrays_per_s": 158.948,
+          "mrays_per_s": [
+            158.737,
+            158.888,
+            158.948,
+            158.966,
+            158.995
+          ],
+          "ray_queries_total": 20480000,
+          "rays_per_round": 4096000,
+          "groups": 4096,
+          "iterations": 500,
+          "warmup": 3,
+          "rounds": 5,
+          "source_log": "0000_81_00.0-inv1.log"
+        },
+        {
+          "median_mrays_per_s": 159.14,
+          "mrays_per_s": [
+            158.498,
+            159.114,
+            159.14,
+            159.192,
+            159.271
+          ],
+          "ray_queries_total": 20480000,
+          "rays_per_round": 4096000,
+          "groups": 4096,
+          "iterations": 500,
+          "warmup": 3,
+          "rounds": 5,
+          "source_log": "0000_81_00.0-inv2.log"
+        },
+        {
+          "median_mrays_per_s": 158.824,
+          "mrays_per_s": [
+            158.479,
+            158.785,
+            158.824,
+            158.895,
+            159.078
+          ],
+          "ray_queries_total": 20480000,
+          "rays_per_round": 4096000,
+          "groups": 4096,
+          "iterations": 500,
+          "warmup": 3,
+          "rounds": 5,
+          "source_log": "0000_81_00.0-inv3.log"
+        }
+      ],
+      "invocation_medians_mrays_per_s": [
+        158.948,
+        159.14,
+        158.824
+      ],
+      "median_mrays_per_s": 158.948,
+      "spread_ratio": 1.001989623734448,
+      "stable": true
+    },
+    {
+      "pci": "0000:82:00.0",
+      "uuid": "GPU-66cd91d4-aa43-3601-392e-de7ff2214b19",
+      "invocations": [
+        {
+          "median_mrays_per_s": 164.01,
+          "mrays_per_s": [
+            163.548,
+            163.99,
+            164.01,
+            164.031,
+            164.056
+          ],
+          "ray_queries_total": 20480000,
+          "rays_per_round": 4096000,
+          "groups": 4096,
+          "iterations": 500,
+          "warmup": 3,
+          "rounds": 5,
+          "source_log": "0000_82_00.0-inv1.log"
+        },
+        {
+          "median_mrays_per_s": 163.977,
+          "mrays_per_s": [
+            163.968,
+            163.971,
+            163.977,
+            163.977,
+            164.0
+          ],
+          "ray_queries_total": 20480000,
+          "rays_per_round": 4096000,
+          "groups": 4096,
+          "iterations": 500,
+          "warmup": 3,
+          "rounds": 5,
+          "source_log": "0000_82_00.0-inv2.log"
+        },
+        {
+          "median_mrays_per_s": 163.982,
+          "mrays_per_s": [
+            163.943,
+            163.966,
+            163.982,
+            163.996,
+            164.085
+          ],
+          "ray_queries_total": 20480000,
+          "rays_per_round": 4096000,
+          "groups": 4096,
+          "iterations": 500,
+          "warmup": 3,
+          "rounds": 5,
+          "source_log": "0000_82_00.0-inv3.log"
+        }
+      ],
+      "invocation_medians_mrays_per_s": [
+        164.01,
+        163.977,
+        163.982
+      ],
+      "median_mrays_per_s": 163.982,
+      "spread_ratio": 1.000201247735963,
+      "stable": true
+    }
+  ],
+  "power_profile": {
+    "power_limit_w": 225,
+    "source": "nvidia-smi power.limit during runs"
+  }
+}
