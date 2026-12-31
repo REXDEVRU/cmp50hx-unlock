@@ -255,91 +255,30 @@ before research cleanup and the later production rollout.
 
 ## Performance benchmarks
 
-<!-- BEGIN BENCHMARK RESULTS -->
-Measured on the three-GPU reference host after production activation, with
-`llama-server` stopped, default clocks and PCIe Gen3 x16. Full methodology,
-run-by-run values, environment and JSON are in
-[`docs/benchmarks/README.md`](benchmarks/README.md). No RTX 2080 Ti was
-benchmarked locally; its numbers are public Blender Open Data medians.
+Blender Benchmark 4.2.0 (official CLI 3.3.0, OptiX, scenes `monster`,
+`junkshop`, `classroom`; `llama-server` stopped, default clocks, PCIe Gen3
+x16). The cards have 62 / 66 / 60 active SMs. Score is the sum of Cycles
+samples per minute over the three scenes.
 
-### Custom Vulkan ray-query microbenchmark
+| Configuration | Score | vs RTX 2080 Ti |
+|---|---:|---:|
+| CMP 50 HX, 170 W default (median of 6 runs, 2 per GPU) | 2655.42 | **94.9%** |
+| CMP 50 HX, 225 W maximum (median of 3 runs) | 2783.91 | **99.5%** |
+| RTX 2080 Ti, public Blender Open Data median, 111 results | 2798.31 | 100% |
 
-`tools/rt-bench/bench.sh` performs 3 warmup and 5 measured rounds per
-invocation (20,480,000 ray queries per measured invocation), repeated
-independently three times per GPU. It validates every hit/miss and refuses to
-submit if `OPT_SM_TTU_EN` is not 1.
+At 170 W the six runs span 2607.57–2755.83 (per-GPU means 2655.42 / 2667.74 /
+2694.17); at 225 W the cards score 2792.28 / 2765.47 / 2783.91, 3.3–5.2%
+above their 170 W means. The 225 W run reached up to 1950 MHz SM, ~227.6 W
+reported board power and 59–60 °C; the limit was restored to 170 W afterwards.
 
-At 170 W the median of three invocation medians was **164.122 / 158.922 /
-158.915 Mray/s** on GPUs 0/1/2 (PCI `03:00.0` / `81:00.0` / `82:00.0`). At
-225 W it was 159.306 / 158.948 / 163.982 Mray/s. The trivial single-triangle
-TLAS is a short regression probe and does not show a consistent power-limit
-gain.
-
-### Blender Benchmark 4.2.0 OptiX vs public RTX 2080 Ti data
-
-The official Blender Benchmark CLI (3.3.0, Blender 4.2.0, script 3.1.2) was
-run on each GPU separately via `CUDA_VISIBLE_DEVICES=<UUID>` with
-`--device-type OPTIX` and scenes `monster`, `junkshop`, `classroom`. The
-launcher listed `NVIDIA CMP 50HX` as `OPTIX`; every scene JSON recorded
-`device_type: OPTIX`. Results were **not** submitted to Blender Open Data.
-Score is the estimated Cycles samples per minute summed over the three scenes
-(the official Blender Open Data definition).
-
-**Profile A — default 170 W, two independent runs per GPU:**
-
-| GPU | Active SMs | Run 1 | Run 2 | Mean | vs 2080 Ti public median |
-|---|---:|---:|---:|---:|---:|
-| 0 (`03:00.0`) | 62 | 2672.29 | 2638.55 | 2655.42 | 94.89% |
-| 1 (`81:00.0`) | 66 | 2607.57 | 2727.92 | 2667.74 | 95.33% |
-| 2 (`82:00.0`) | 60 | 2632.50 | 2755.83 | 2694.17 | 96.28% |
-| **CMP 50 HX median of 6 runs / of per-GPU means** | — | — | — | **2655.42 / 2667.74** | **94.89% / 95.33%** |
-
-**Profile B — temporary maximum 225 W, one run per GPU:**
-
-| GPU | Active SMs | monster | junkshop | classroom | Score | vs 2080 Ti public median |
-|---|---:|---:|---:|---:|---:|---:|
-| 0 (`03:00.0`) | 62 | 1186.20 | 832.02 | 774.06 | 2792.28 | 99.78% |
-| 1 (`81:00.0`) | 66 | 1161.44 | 830.85 | 773.18 | 2765.47 | 98.83% |
-| 2 (`82:00.0`) | 60 | 1187.86 | 826.74 | 769.31 | 2783.91 | 99.49% |
-| **CMP 50 HX median** | 62 | 1186.20 | 830.85 | 773.18 | **2783.91** | **99.49%** |
-| **RTX 2080 Ti, external public median** | 68 | — | — | — | **2798.31** | 100% |
-
-The RTX 2080 Ti row is an **external** Blender Open Data median for Blender
-4.2.0 / OPTIX, 111 public results (2798.31); Linux-only median is 2813.90
-(15 results), Windows-only 2792.84 (96 results). The CMP 50 HX median is
-94.89% of the all-OS 2080 Ti median at 170 W and 99.49% at 225 W (94.37% and
-98.93% respectively against the Linux-only median; 95.08% and 99.68% against
-the Windows-only median). Individual 170 W runs span 2607.57–2755.83
-(93.18%–98.48%). Query URLs and raw API rows are stored in
-[`docs/benchmarks/blender-4.2.0-rtx2080ti-reference.json`](benchmarks/blender-4.2.0-rtx2080ti-reference.json);
-all local data are in
-[`docs/benchmarks/blender-4.2.0-optix-170w.json`](benchmarks/blender-4.2.0-optix-170w.json)
-and
-[`docs/benchmarks/blender-4.2.0-optix-225w.json`](benchmarks/blender-4.2.0-optix-225w.json).
-
-The power limit matters: raising the CMP 50 HX limit from 170 W to its
-software maximum 225 W improved per-GPU mean OptiX scores by 5.2% / 3.7% /
-3.3% (median-of-means +4.4%). The 225 W run reached up to 1950 MHz SM clock,
-227.6 W reported board power and 59–60 °C; the limit was restored to 170 W
-afterward. A reference RTX 2080 Ti VBIOS lists a 250 W target and 280 W
-maximum board power (partner cards vary), and the public BOD median is not
-power-limit normalized. The comparison is therefore a performance-class
-result, not an equal-power architectural measurement.
-
-Other observations:
-
-- The cards land in the RTX 2080 Ti performance class for Cycles OptiX
-  despite 60/62/66 active SMs versus 68. GPU 0 (62 SMs) scored above GPU 1
-  (66 SMs) in both profiles, so clock/power/memory effects dominate over SM
-  count in this workload.
-- Cycles OptiX exercises RT and Tensor hardware together; the result is not
-  a pure per-RT-core score.
-- Peak device memory per scene was about 945–957 MB (`monster`), 4.55–4.56 GB
-  (`junkshop`) and 1.01–1.02 GB (`classroom`), well inside 20 GB.
-- This does not claim equivalence in every game or renderer; it shows that
-  the activated hardware RT path is fully usable and competitive with a
-  stock RTX 2080 Ti in this benchmark.
-<!-- END BENCHMARK RESULTS -->
+The RTX 2080 Ti row is an **external** Blender Open Data reference, not a
+local measurement, and its public median is not power-limit normalized
+(reference VBIOS: 250 W target, 280 W maximum; partner cards vary). The
+comparison is therefore a performance-class result for Cycles OptiX, not an
+equal-power or per-RT-core measurement. A custom headless Vulkan ray-query
+probe (`tools/rt-bench/`) additionally executes at 159–164 Mray/s per card
+with under 3.3% spread and no consistent power-limit gain. Reproduction and
+benchmark commands: [`tools/rt-bench/README.md`](../tools/rt-bench/README.md).
 
 ## External references
 
