@@ -25,9 +25,26 @@ cd tools/rt-bench
 ```
 
 `build.sh` compiles `build/vk_rt_bench` with `-Wall -Wextra -Werror` and the
-two SPIR-V shaders. `control.comp` is a plain compute shader; `rayquery.comp`
+three SPIR-V shaders. `control.comp` is a plain compute shader; `rayquery.comp`
 casts one ray through a single-triangle TLAS and one ray away from it, checking
-the expected intersection type.
+the expected intersection type; `rayquery_hitmap.comp` casts one ray per
+pixel of a 256×256 grid.
+
+## RT hit-map (defective-TPC screen)
+
+```bash
+sudo ./build/vk_rt_bench --mode hitmap --shader build/rayquery_hitmap.spv \
+    --expect-pci 0000:03:00.0    # add --expect-uuid <uuid> as in verify.sh
+```
+
+The host recomputes the expected coverage of the triangle
+(`u + v < 1` at pixel centres, hypotenuse band excluded) and prints any
+8×8 tile with unexpected misses/errors, then `hitmap: PASS/FAIL`. A
+wrongly enabled TPC with an RT defect (e.g. the GPC5-TPC1 DXR tile misses
+reported for CMP 50HX) shows up as miss tiles that a hit counter alone
+cannot localise. Exit code is non-zero on any unexpected pixel. Pair with
+[`../cuda_check/`](../cuda_check/README.md) to screen a newly enabled TPC
+on both the compute and RT paths before trusting it.
 
 ## Functional check
 

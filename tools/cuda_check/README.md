@@ -1,0 +1,44 @@
+# CMP 50HX TPC/SM correctness screen (`cuda_check`)
+
+Bit-exact correctness screen for a CMP 50HX after a TPC/SM unlock: INT32
+mix, FP32 and FP64 FMA chains, shared-memory block reduction, global
+`atomicAdd`, and a sustained FMA burn — every result recomputed on the host
+and compared exactly. A defective or wrongly enabled TPC/SM surfaces as a
+mismatch (`bad != 0`) or a CUDA launch error such as illegal memory access,
+instead of silently wrong results. Use it per device after any
+`u40x_tpc58_apply()` / NVUU `tpc_unlock` change and before trusting the new
+SM count; it catches defective units that a mere SM census in
+`nvidia-smi`/`ssdiag` cannot see.
+
+Adapted (MIT) from ArseniiGoPro10's `cmp50hx-display-unlock` HS57 GPC4
+screening tool — see `LICENSE.upstream` and the header in `cuda_check.cu`.
+Local changes: device selectable (`argv[1]`) and a non-zero exit code when
+any check fails.
+
+## Build and run
+
+Requires the CUDA toolkit (`nvcc`); TU102 is `sm_75`.
+
+```bash
+nvcc -O2 -arch=sm_75 -o cuda_check cuda_check.cu
+./cuda_check        # device 0
+./cuda_check 1      # device 1, ...
+```
+
+Expected healthy output (one line per check plus the summary):
+
+```text
+device=NVIDIA GeForce RTX 2080 Ti SM=58
+INT32 mix: checked=16777216 bad=0 OK
+FP32 fma chain: checked=16777216 bad=0 OK
+FP64 fma chain: checked=16777216 bad=0 OK
+SMEM reduce: blocks=65536 bad=0 sum=... expected=... OK
+AtomicAdd: count=16777216 expected=16777216 bad=0 OK
+Burn: ... ms, no launch errors
+RESULT PASS total_bad=0 device=0 SM=58
+```
+
+Exit code is `0` only when every check is `OK`; any `FAIL`, launch error or
+CUDA error exits non-zero. Pair it with the Vulkan RT hit-map
+(`tools/rt-bench --mode hitmap`) when screening TPCs for RT defects that
+compute kernels miss.

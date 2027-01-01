@@ -56,6 +56,7 @@ gcc -c -O2 -fno-stack-protector -fpic -ffreestanding \
     -fno-asynchronous-unwind-tables -fno-unwind-tables \
     -fshort-wchar -mno-red-zone -maccumulate-outgoing-args \
     -fno-builtin -fno-strict-aliasing -Wno-unused-function \
+    -ffunction-sections -fdata-sections \
     -I "$EFI_INC" -I "$EFI_INC/x86_64" \
     $DISPLAY_DEF \
     -DGNU_EFI_USE_MS_ABI -DDIRECT_SEC2 -DRELEASE_BUILD -DVBIOS_DUMP \
@@ -98,21 +99,23 @@ else
     python3 patch_v67_gen3_gates.py blobs/v67_payload.bin blobs/v67_payload_gen3.bin
     embed v67_payload_gen3.bin    v67_payload_bin
 fi
-embed booter_ucode_dbg.bin    booter_ucode_dbg
+# Slim release embeds (idea from ArseniiGoPro10 HS56 slim): the DIRECT_SEC2
+# release path never references the DBG/rejected blobs (their externs in
+# unlock50x_v1.c have no other uses), so they are not linked in; together
+# with -ffunction/-fdata-sections + --gc-sections this drops the EFI from
+# 1,739,916 to 1,606,902 bytes locally. (HS56 reaches ~625 KB only by also
+# deleting whole code paths such as the VBIOS dump, which we keep.) The
+# blob files stay in blobs/ for the research paths.
 embed booter_ucode_prod.bin   booter_ucode_prod
 embed gsp_rm_boot_dbg.bin     gsp_rm_boot_dbg
 embed fwsec_50hx_prod.bin     fwsec_50hx_prod_bin
-embed fwsec_50hx_dbg.bin      fwsec_50hx_dbg_bin
-embed sec2_ucode_vbios_49.bin sec2_ucode_vbios_49
-embed sec2_ucode_vbios_89.bin sec2_ucode_vbios_89
 embed bl_gsp_tu102.bin        gsp_bl_tu102
 
-OBJS="$OBJ v67_payload_bin.o booter_ucode_dbg.o booter_ucode_prod.o \
-gsp_rm_boot_dbg.o fwsec_50hx_prod_bin.o fwsec_50hx_dbg_bin.o \
-sec2_ucode_vbios_49.o sec2_ucode_vbios_89.o gsp_bl_tu102.o"
+OBJS="$OBJ v67_payload_bin.o booter_ucode_prod.o \
+gsp_rm_boot_dbg.o fwsec_50hx_prod_bin.o gsp_bl_tu102.o"
 
 echo "=== 3. link ==="
-ld -nostdlib -znocombreloc -T "$EFI_LIB/elf_x86_64_efi.lds" -shared -Bsymbolic \
+ld -nostdlib -znocombreloc --gc-sections -T "$EFI_LIB/elf_x86_64_efi.lds" -shared -Bsymbolic \
     "$EFI_LIB/crt0-efi-x86_64.o" $OBJS \
     -L"$EFI_LIB" -lgnuefi -lefi -o "$OUT" 2>&1 | tail -12
 

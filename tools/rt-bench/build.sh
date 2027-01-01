@@ -5,7 +5,8 @@ cd "$(dirname "$0")"
 mkdir -p build
 
 gcc -O2 -Wall -Wextra -Werror -Wno-missing-field-initializers \
-    -o build/vk_rt_bench vk_rt_bench.c -lvulkan
+    -o build/vk_rt_bench vk_rt_bench.c -lvulkan -lm
 glslangValidator -V --target-env vulkan1.2 control.comp -o build/control.spv
 glslangValidator -V --target-env vulkan1.2 rayquery.comp -o build/rayquery.spv
-sha256sum build/vk_rt_bench build/control.spv build/rayquery.spv
+glslangValidator -V --target-env vulkan1.2 rayquery_hitmap.comp -o build/rayquery_hitmap.spv
+sha256sum build/vk_rt_bench build/control.spv build/rayquery.spv build/rayquery_hitmap.spv

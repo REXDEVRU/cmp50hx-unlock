@@ -59,6 +59,16 @@ On a stock CMP 50HX the codec engines are masked by fuse-shadow registers:
 | `OPT_NVENC_DISABLE` / `NVENC_DISABLE` | `0x21414` | `0x3` | `0x0` |
 | `STATUS_OPT_NVDEC` | `0x21C24` | `0x7` | `0x6` |
 | `STATUS_OPT_NVENC` | `0x21D68` | `0x3` | `0x2` |
+| `OPT_NVJPG_DISABLE` / `STATUS_OPT_NVJPG` | `0x21370` / `0x21C0C` | `0x0` / `0x1` | `0x0` / `0x1` (already enabled) |
+
+NVJPG differs from NVDEC/NVENC: on stock CMP 50HX it already ships enabled
+(`OPT_NVJPG_DISABLE=0`, `STATUS_OPT_NVJPG=1`; also recorded in
+ArseniiGoPro10's HS55/HS56 logs), so there is normally nothing to write.
+The second stage now checks the pair on every card after the codec PASS and
+repairs only the exact disabled pair (`1/0` → write `0`, exact readback,
+rollback on mismatch); it logs the outcome as `NVJPG: OK/SKIP/FAIL ...`
+without gating NVDEC/NVENC/RT. `verify.sh` requires `NVJPG=0/1` and, under
+`--functional`, runs `mjpeg_nvenc` when the FFmpeg build exposes it.
 
 Writing `6` and `0` is accepted only while the NVUU all-gates payload has
 opened the fuse-shadow access preconditions (`EN_SW_OVERRIDE=1`,

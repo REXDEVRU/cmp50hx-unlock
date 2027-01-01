@@ -214,7 +214,7 @@ and still need a kernel-trusted signature (MOK) when Secure Boot is on.
 ```bash
 sudo apt install build-essential gnu-efi
 cd cmp50hx-unlock/efi-unlock
-./build.sh                     # -> 50HXUNLK.EFI (~1.6 MB)
+./build.sh                     # -> 50HXUNLK.EFI (~1.6 MB; slim embeds + --gc-sections)
 sha256sum 50HXUNLK.EFI         # record the hash you deploy
 ```
 
