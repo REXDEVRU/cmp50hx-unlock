@@ -178,23 +178,41 @@ def read_card(bdf):
 def main():
     if "--tpc68-config" in sys.argv[1:]:
         cards = find_cards()
-        if len(cards) != 1:
+        if not cards:
+            print("tpc68-config: no CMP 50HX cards found", file=sys.stderr)
+            return 2
+        # Pass-1 (FLR) config targets the first card (BDF order) that has a
+        # whole-GPC disabled; other cards get SS-only from pass 1 and their
+        # healthy [OFF] TPCs from the pass-2 all-off run (see docs/TPC68.md).
+        chosen = None
+        for bdf in cards:
+            try:
+                card = read_card(bdf)
+            except OSError as exc:
+                print(
+                    f"tpc68-config: cannot read resource0: {exc}",
+                    file=sys.stderr,
+                )
+                return 2
+            lines, reason = tpc68_config_lines(card)
+            if lines is not None:
+                chosen = (bdf, lines)
+                break
+        if chosen is None:
             print(
-                "tpc68-config: explicit per-card TPC list needs exactly one "
-                f"CMP 50HX, found {len(cards)}",
+                "tpc68-config: no whole-GPC disabled on any card; --tpc68 "
+                "does not apply (run from a stock/locked boot, before any "
+                "NVUU unlock)",
                 file=sys.stderr,
             )
             return 2
-        try:
-            card = read_card(cards[0])
-        except OSError as exc:
-            print(f"tpc68-config: cannot read resource0: {exc}", file=sys.stderr)
-            return 2
-        lines, reason = tpc68_config_lines(card)
-        if lines is None:
-            print(f"tpc68-config: {reason}", file=sys.stderr)
-            return 2
-        for line in lines:
+        if len(cards) > 1:
+            print(
+                f"tpc68-config: pass-1 FLR target is {chosen[0]} "
+                f"({len(cards)} cards present)",
+                file=sys.stderr,
+            )
+        for line in chosen[1]:
             print(line)
         return 0
 

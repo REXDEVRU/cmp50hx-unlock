@@ -20,12 +20,14 @@
 #   --rebar-32g              request a 32 GiB BAR1 instead of 16 GiB
 #   --tpc                    with --repo-efi: build the repository TPC58 EFI;
 #                            in default NVUU mode TPC all-off is already enabled
-#   --tpc68                  NVUU mode only, single GPU: use NVUU v2.3.0-rc7
-#                            and unlock a whole fuse-disabled GPC through its
-#                            two-pass PCIe FLR (gpc_unlock + explicit tpc_unlock
-#                            list generated from the read-only TPC diagnostic;
-#                            see docs/TPC68.md). Experimental; the diag must run
-#                            on a stock/locked boot so it can see the cut map.
+#   --tpc68                  NVUU mode only: use NVUU v2.3.0-rc7 and unlock a
+#                            whole fuse-disabled GPC through its two-pass PCIe
+#                            FLR (gpc_unlock + explicit tpc_unlock list generated
+#                            from the read-only TPC diagnostic; on multi-GPU
+#                            hosts a second, config-patched NVUU pass applies
+#                            healthy all-off to the remaining cards; see
+#                            docs/TPC68.md). Experimental; the diag must run on a
+#                            stock/locked boot so it can see the cut map.
 #                            With --tpc68, CMP_NVUU_ZIP must be the rc7 zip.
 #   --repo-efi               use the repository-built EFI instead of NVUU
 #                            (standard EFI; with --tpc the single-GPU TPC58 EFI).
@@ -76,6 +78,8 @@ readonly nvuu_rc7_sha256="679641cc7588193a4f94a2cd80376ba98eb647175a001bbf61603a
 
 readonly codec_efi_name="50HXUNLK-CODEC.EFI"
 readonly nvuu_efi_name="50HXUNLK-NVUU.EFI"
+readonly nvuu2_efi_name="50HXUNLK-NVUU2.EFI"
+readonly nvuu2_chain_target='\EFI\50HX\50HXUNLK-NVUU2.EFI'
 readonly repo_efi_name="50HXUNLK.EFI"
 readonly repo_tpc_efi_name="50HXUNLK_TPC58.EFI"
 readonly codec_chain_target='\EFI\50HX\50HXUNLK-CODEC.EFI'
@@ -271,6 +275,7 @@ if (( dry_run == 1 )); then
             if (( tpc68 == 1 )); then
                 printf '+ python3 %q --tpc68-config  (read-only; needs a stock/locked boot)\n' "${display_repo}/linux-gen3/cmp50hx-tpc-diag.py"
                 printf '+ tx.ini: gpc_unlock + explicit tpc_unlock list from the diagnostic (whole-GPC two-pass FLR)\n'
+                printf '+ multi-GPU: pass-2 patched NVUU (reads \\t2.ini, tpc_unlock=all-off) chained before the codec stage\n'
             elif (( fb_20g == 1 )); then
                 printf '+ tx.ini: tpc_unlock = all-off, quadro = false, fb_gb = 20\n'
             else
@@ -746,9 +751,10 @@ install_nvuu() {
         # Whole-GPC two-pass FLR (NVUU rc7): the explicit TPC list comes from
         # the read-only diagnostic of a stock/locked boot and names every TPC
         # of the whole-disabled GPC(s) plus the healthy [OFF] TPCs elsewhere.
-        # Single-GPU only: one tx.ini list cannot describe per-card cut maps.
-        (( gpu_count == 1 )) \
-            || die "--tpc68 explicit TPC list is single-GPU only (found ${gpu_count}); run it on a one-card host"
+        # One tx.ini list cannot describe per-card cut maps, so on multi-GPU
+        # hosts pass 1 (this config) FLRs the target card and leaves the
+        # others SS-only; the pass-2 block below then applies healthy
+        # all-off to every card (docs/TPC68.md).
         local tpc68_cfg
         tpc68_cfg="$(python3 "${repo_root}/linux-gen3/cmp50hx-tpc-diag.py" --tpc68-config)" \
             || die "TPC68 config generation failed (see diagnostic message above); generate it from a stock/locked boot (no NVUU unlock applied yet)"
@@ -790,6 +796,51 @@ install_nvuu() {
         codec_state="ENABLED (NVDEC/NVENC + RT/TTU via ${codec_efi_name} chained after NVUU)"
     fi
 
+    if (( tpc68 == 1 && gpu_count > 1 )); then
+        # Pass 2: a byte-patched copy of the same rc7 binary whose embedded
+        # config path \tx.ini becomes \t2.ini (same length, incl. the wide
+        # occurrence). It reads the generic all-off config below, applies
+        # healthy [OFF] unlocks to every card (pass 1 left them SS-only),
+        # re-opens the gates for the codec stage, and chains onward.
+        # Pass 1's card is already fully unlocked, so its pass-2 plan
+        # resolves to no changes. Counts are asserted: an rc7 binary with a
+        # different string layout aborts the install instead of deploying a
+        # silently wrong patch.
+        log "building pass-2 NVUU (config path \\\\t2.ini) for ${gpu_count} GPUs"
+        python3 - "${gen}/EFI/BOOT/BOOTX64.EFI" "${ESP_MNT}/EFI/50HX/${nvuu2_efi_name}" <<'PYEOF' \
+            || die "NVUU pass-2 binary patch failed (unexpected rc7 string layout)"
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_bytes()
+narrow = src.count(b"\\tx.ini")
+wide = src.count(b"t\x00x\x00.\x00i\x00n\x00i\x00")
+if narrow != 7 or wide != 1:
+    sys.exit(f"unexpected tx.ini occurrence counts: narrow={narrow} wide={wide}")
+out = src.replace(b"\\tx.ini", b"\\t2.ini").replace(
+    b"t\x00x\x00.\x00i\x00n\x00i\x00", b"t\x002\x00.\x00i\x00n\x00i\x00"
+)
+if len(out) != len(src):
+    sys.exit("patched binary size changed")
+Path(sys.argv[2]).write_bytes(out)
+PYEOF
+        chmod 0644 "${ESP_MNT}/EFI/50HX/${nvuu2_efi_name}"
+        log "NVUU pass-2 EFI sha256: $(sha256sum "${ESP_MNT}/EFI/50HX/${nvuu2_efi_name}" | awk '{print $1}')"
+        : > "${ESP_MNT}/t2.ini"
+        tx_ini_edit "${ESP_MNT}/t2.ini" ensure "i_know_what_i_am_doing=5" "output=quiet"
+        tx_ini_edit "${ESP_MNT}/t2.ini" set "tpc_unlock=all-off" "quadro=false"
+        if (( fb_20g == 1 )); then
+            tx_ini_edit "${ESP_MNT}/t2.ini" set "fb_gb=20"
+        fi
+        if (( no_codec == 1 )); then
+            tx_ini_edit "${ESP_MNT}/t2.ini" set "chain_target=${shim_chain_target}"
+        else
+            tx_ini_edit "${ESP_MNT}/t2.ini" set "chain_target=${codec_chain_target}"
+        fi
+        tx_ini_edit "${ESP_MNT}/tx.ini" set "chain_target=${nvuu2_chain_target}"
+        log "tx.ini chain_target -> pass-2 NVUU; t2.ini chain_target -> ${no_codec:+shim}${no_codec:-codec stage}"
+    fi
+
     sync
     create_boot_entry "${nvuu_boot_label}" "\\EFI\\50HX\\${nvuu_efi_name}" ""
     log "NVUU EFI sha256: $(sha256sum "${ESP_MNT}/EFI/50HX/${nvuu_efi_name}" | awk '{print $1}')"
@@ -800,6 +851,9 @@ install_nvuu() {
     efi_state="NVUU ${nvuu_version} TU10x all-gates (${nvuu_efi_name})"
     if (( tpc68 == 1 )); then
         efi_state+=" + whole-GPC two-pass FLR (--tpc68)"
+        if (( gpu_count > 1 )); then
+            efi_state+=" + pass-2 all-off NVUU (${nvuu2_efi_name})"
+        fi
     fi
 }
 

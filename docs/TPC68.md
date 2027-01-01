@@ -117,6 +117,31 @@ Prefill (compute-bound) gains ≈ +6 %, decode (bandwidth-bound) ≈ +4 %.
 The six formerly-DEF TPCs showed no compute or RT defect in the screens
 above; treat that as this card's result, not a fleet guarantee.
 
+## Multi-GPU: two NVUU passes (verified 2027-01-01, second CMP 50HX added)
+
+One `tx.ini` cannot describe two cards with different cut maps: the
+explicit pass-1 list is invalid on a card whose GPC0 is active (rc7
+resolves the whole plan to zero writes, `InvalidSelection`; the card
+still gets the SS selector unlock). With `--tpc68` on a multi-GPU host
+the installer therefore deploys a **second NVUU pass**:
+
+- Pass 1 (`tx.ini`, unchanged): `gpc_unlock` + explicit list for the
+  FLR-target card; `chain_target` points at the pass-2 binary.
+- Pass 2 (`50HXUNLK-NVUU2.EFI`): the same rc7 binary with the embedded
+  config path byte-patched `\tx.ini` → `\t2.ini` (same length; the
+  patch asserts the 7 narrow + 1 wide occurrences and aborts the install
+  on any other layout; patched SHA-256 `98867e23…`). It reads `\t2.ini`
+  (`tpc_unlock = all-off`, no `gpc_unlock`) and chains to the codec stage.
+
+Pass 2 on the already-unlocked FLR card resolves to no changes; on the
+other cards it applies their healthy `[OFF]` TPCs and leaves the gates
+open for the codec stage. Verified on dkpc with a second 20 GiB CMP 50HX
+(stock map: no whole-disabled GPC, healthy `[OFF]` = `GPC0.TPC0`,
+`GPC0.TPC2`, `GPC1.TPC0`, `GPC4.TPC0`): **72 + 64 SM** across two cold
+boots, PTX compute screen PASS on both devices, RT hit-map PASS on both,
+NVENC PASS on both (`ffmpeg h264_nvenc` rc=0), codec+RT logs PASS ×2,
+no Xid. Total 136 SM (68 TPC) vs 112 SM stock-locked.
+
 ## Rollback
 
 Cold power cycle drops to stock. To remove the path permanently: restore
@@ -126,11 +151,13 @@ the NVUU boot entry — the next boot is the stock locked card.
 
 ## Limits
 
-- One card verified; cut maps and defective TPCs differ per card. Always
+- Verified on two CMP 50HX cards in one host; cut maps and defective TPCs differ per card. Always
   generate the list from the target card's own diagnostic and run the
   compute + hit-map screens before trusting new SMs.
-- Single-GPU `--tpc68` only (explicit list). Multi-GPU whole-GPC needs a
-  per-card config mechanism NVUU does not currently expose.
+- Multi-GPU `--tpc68` uses the two-pass deployment below: pass 1 FLRs
+  only the first (BDF order) card with a whole-disabled GPC; pass 2 applies
+  healthy all-off to every card. A second whole-disabled GPC on another
+  card, and DEF-classified TPCs in active GPCs of other cards, stay off.
 - Windows/HS57-style deployment is not covered here; this path was
   verified on Linux (Ubuntu 24.04, driver 610.43.03) with the patched
   module + patch 11.

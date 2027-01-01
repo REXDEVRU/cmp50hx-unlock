@@ -46,6 +46,32 @@ Installer integration: `install.sh --tpc68` pins NVUU rc7
 (zip SHA-256 `679641cc…`) and generates the explicit list (single-GPU
 only; refuses on an already-unlocked card).
 
+## Multi-GPU TPC68: two NVUU passes (patched config path), 72 + 64 SM (2027-01-01)
+
+A second 20 GiB CMP 50HX (`02:00.0`) added to dkpc has a different stock
+map: no whole-disabled GPC (`GR_TOPO=0xa050006` already), healthy `[OFF]`
+= `GPC0.TPC0/TPC2`, `GPC1.TPC0`, `GPC4.TPC0` (56 → 64 SM), plus four
+DEF/CP-blocked TPCs. The pass-1 explicit tx.ini (built for card 1's
+all-DEF GPC0) is `InvalidSelection` there: rc7 zeroes the whole TPC plan
+but still applies the SS selector, leaving 56 SM with FLOORSWEEP closed
+(codec stage SKIP, NVENC `unsupported device`). NVUU rc7 has per-BDF
+config only for ReBAR keys, not for `tpc_unlock`/`gpc_unlock`, so one
+tx.ini cannot serve both cards.
+
+Deployment used (now in `install.sh --tpc68` for `gpu_count > 1`): pass 2
+is the same rc7 binary with the embedded config path byte-patched
+`\tx.ini` → `\t2.ini` (7 narrow + 1 wide occurrence, same length;
+patched SHA-256 `98867e23…`). Pass 1 (`tx.ini`, explicit list,
+`chain_target` → pass-2 EFI) FLRs card 1 to 72 SM; pass 2 (`\t2.ini`,
+`tpc_unlock=all-off`) resolves to no-change on card 1 and applies
+healthy all-off to card 2 → 64 SM, gates open; codec stage then PASSes
+on both. Verified across two cold boots: SM 72/64 (driver API), PTX
+compute screen PASS on both devices, RT hit-map PASS on both BDFs,
+`h264_nvenc` rc=0 on both GPUs, codec+RT logs PASS ×2, no Xid.
+Limit: pass 1 FLRs only the first BDF-order card with a whole-disabled
+GPC; a second such card would need its own pass. Details in
+[docs/TPC68.md](docs/TPC68.md).
+
 ## TU102 debug Booter plaintext and native BAR0 read helper (2026-10-09)
 
 The generated 610.43.03 TU102 archive has a real `IMAGE_DBG`, despite the local
