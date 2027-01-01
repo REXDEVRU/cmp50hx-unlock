@@ -141,12 +141,16 @@ and need validation. The repository EFI applies TPC to the first detected CMP
 GPC is fuse-disabled at every layer (this card's GPC0, all-DEF TPC row), the
 in-place floorsweep path above stops at 60 SM. NVUU v2.3.0-rc7's two-pass
 PCIe FLR (`gpc_unlock` + explicit `tpc_unlock` list generated from the
-read-only diagnostic, `--tpc68`, single-GPU) re-latches the topology to
+read-only diagnostic, `--tpc68`) re-latches the topology to
 6 GPCs: **72 SM / 36 TPC**, verified across three cold boots (CUDA count,
 bit-exact compute screen, Vulkan RT hit-map, codec+RT logs, no Xid).
-Full procedure, per-card warnings and the llama.cpp A/B are in the
-[whole-GPC guide](docs/TPC68.md). Experimental and per-card: generate the
-TPC list from the target card's own diagnostic, never copy another card's.
+On multi-GPU hosts a second NVUU pass (patched config path) applies the
+healthy cuts to the remaining cards; with a second 20 GiB CMP 50HX the
+dkpc production end state is **72 + 68 = 140 SM** (its two screened DEF
+TPCs included, two defective ones excluded). Full procedure and
+per-card warnings are in the [whole-GPC guide](docs/TPC68.md).
+Experimental and per-card: generate the TPC list from the target card's
+own diagnostic, never copy another card's.
 
 ## NVDEC/NVENC and RT/TTU activation (production-verified)
 

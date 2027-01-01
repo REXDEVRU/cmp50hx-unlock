@@ -38,13 +38,11 @@ Probe sequence (each a cold boot through a BootNext/test entry; ESP and
 Defect screening at 72 SM: driver-API SM count 72; PTX compute screen
 (`tools/cuda_check/ptx_check.py`: FP32/FP64 FMA chains, INT32 mix,
 atomicAdd, bit-exact vs host over 1M elements) `bad=0`; Vulkan RT
-hit-map PASS and ray-query stress 3× PASS. llama.cpp b13665,
-Muse-Glimmer-1.5-30B UD-Q4_K_XL `-ngl 99` A/B on this host:
-60 SM → pp512 639.90 / tg128 29.72 t/s; 72 SM → 679.41 (+6 %) /
-30.95 (+4 %) t/s. Full record: [docs/TPC68.md](docs/TPC68.md).
-Installer integration: `install.sh --tpc68` pins NVUU rc7
-(zip SHA-256 `679641cc…`) and generates the explicit list (single-GPU
-only; refuses on an already-unlocked card).
+hit-map PASS and ray-query stress 3× PASS. Full record:
+[docs/TPC68.md](docs/TPC68.md). Installer integration:
+`install.sh --tpc68` pins NVUU rc7 (zip SHA-256 `679641cc…`) and
+generates the explicit list (refuses on an already-unlocked card;
+multi-GPU hosts use the two-pass deployment below).
 
 ## Multi-GPU TPC68: two NVUU passes (patched config path), 72 + 64 SM (2027-01-01)
 
@@ -95,7 +93,6 @@ pass-2 lists, one cold boot each:
 Final screens at 72 (card 1) + 68 (card 2) SM, persistence boot in the
 production BootOrder: PTX compute screen PASS on both devices, RT
 hit-map + stress PASS on card 2, `h264_nvenc` rc=0 on both GPUs,
-llama-cli greedy generation coherent on card 2 (29.9 t/s decode),
 codec+RT logs PASS ×2, Xid 0. The installer pass-2 default stays
 healthy `all-off`; enabling DEF TPCs on other cards is a manual,
 screened `t2.ini` edit (see docs/TPC68.md). A %smid-recording PTX

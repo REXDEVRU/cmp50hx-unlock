@@ -14,6 +14,12 @@ TPC2 was defective), this card reached the full die: **72 SM / 36 TPC /
 4608 CUDA**. The target GPC, its layer classification and the defective
 bits differ per card — never copy another card's TPC list.
 
+With a second 20 GiB CMP 50HX added later, the dkpc production end state
+is **72 + 68 = 140 SM** (stock-locked was 56 + 56): card 1 full-die via
+FLR, card 2 = healthy `[OFF]` cuts plus two individually screened DEF
+TPCs (`GPC5.TPC0`, `GPC2.TPC4`); its `GPC3.TPC5` and `GPC2.TPC0` are
+defective and stay off. See [Multi-GPU](#multi-gpu-two-nvuu-passes-verified-2027-01-01-second-cmp-50hx-added).
+
 ## The card (stock, locked boot)
 
 Read-only diagnostic (`linux-gen3/cmp50hx-tpc-diag.py --verbose`, BAR0):
@@ -44,7 +50,7 @@ GPC and screening the result with compute/RT tests instead.**
 
 ## Production configuration (this card)
 
-`sudo bash ./install.sh --tpc68` (single-GPU NVUU mode) writes exactly:
+`sudo bash ./install.sh --tpc68` (NVUU mode) writes, for this card:
 
 ```ini
 gpc_unlock = GPC0
@@ -68,7 +74,8 @@ it from a stock/locked boot (before any NVUU unlock has been applied) or
 read the cut map from a stock-boot diagnostic/ssdiag capture. With
 `--tpc68`, the installer pins NVUU **v2.3.0-rc7** (zip SHA-256
 `679641cc…`) instead of rc6; `CMP_NVUU_ZIP` must then be the rc7 zip.
-Multi-GPU hosts are refused: one explicit positional list cannot describe
+On multi-GPU hosts the same explicit pass-1 config is chained into a
+second NVUU pass (below), because one positional list cannot describe
 per-card cut maps.
 
 ## What happens per boot (NVUU rc7 two-pass commit)
@@ -105,15 +112,6 @@ no `FUSE_WDATA`/`CMD_WRITE`, no SPI/VBIOS writes at any point.
 | NVDEC/NVENC + RT stage logs | `RESULT PASS` + `RT RESULT PASS` (NVJPG 0/1) on every 72 SM boot |
 | Kernel log | no NVRM Xid |
 
-A/B on the same host/binaries (llama.cpp b13665, Muse-Glimmer-1.5-30B
-UD-Q4_K_XL, `-ngl 99`):
-
-| State | pp512 t/s | tg128 t/s |
-|---|---:|---:|
-| 60 SM (NVUU rc6, `tpc_unlock=all-off`) | 639.90 ± 17.03 | 29.72 ± 0.36 |
-| 72 SM (NVUU rc7, `--tpc68`) | 679.41 ± 59.43 | 30.95 ± 0.02 |
-
-Prefill (compute-bound) gains ≈ +6 %, decode (bandwidth-bound) ≈ +4 %.
 The six formerly-DEF TPCs showed no compute or RT defect in the screens
 above; treat that as this card's result, not a fleet guarantee.
 
@@ -153,8 +151,7 @@ Screened one by one via explicit pass-2 lists, `GPC5.TPC0` and
 besides the healthy four, exactly those two:
 `tpc_unlock = GPC0.TPC0,GPC0.TPC2,GPC1.TPC0,GPC4.TPC0,GPC5.TPC0,GPC2.TPC4`
 → **72 + 68 SM** (140 total), verified with the full screen set
-(PTX PASS both, hit-map/stress PASS, NVENC rc=0 both, coherent greedy
-llama.cpp generation on card 2 at 29.9 t/s, no Xid, persistence boot).
+(PTX PASS both, hit-map/stress PASS, NVENC rc=0 both, no Xid, persistence boot).
 The installer's pass-2 default remains healthy `all-off`; turning on
 DEF TPCs is a manual, screened `t2.ini` edit per card — never fleet-wide
 on trust.
