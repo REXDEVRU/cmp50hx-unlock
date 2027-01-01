@@ -294,13 +294,47 @@ jobs:
             `install.sh` (install-gen3.sh is gone). By default it installs
             the patched Linux stack, provisions NVUU v2.3.0-rc6 TU10x
             all-gates (TPC all-off, quadro=false), builds/installs the
-            NVDEC0/NVENC0 codec second stage and creates the NVUU boot entry.
+            NVDEC0/NVENC0 + RT/TTU second stage and creates the NVUU boot
+            entry (`NVUU -> codec+RT EFI -> Ubuntu shim`).
             Use `--no-efi`, `--efi-only`, `--no-codec`, `--repo-efi`,
-            `--tpc`, `--rebar-32g`, `--fb-20g`, `--allow-single-gpu-tpc` or
+            `--tpc`, `--tpc68`, `--rebar-32g`, `--fb-20g`, `--allow-single-gpu-tpc` or
             `--dry-run` as needed. The Windows bundle still carries the
             standard UEFI compute unlock (FP32 31.7x / DP4A 28.4x over the
             locked stock driver, zero Xid; A/B matrix:
             efi-unlock/runs/20260910-ab-stock-vs-efi.md).
+
+            **New in v1.6.0 — whole-GPC unlock to 72 SM + dual-card hosts.**
+            Opt-in `--tpc68` (Linux, NVUU rc7) unlocks a whole fuse-disabled
+            GPC through NVUU's two-pass PCIe FLR: a card whose GPC is off at
+            every layer reaches the full die (72 SM / 36 TPC on the verified
+            20 GiB card), where the in-place floorsweep path stops at 60 SM.
+            On multi-GPU hosts the installer deploys a second NVUU pass
+            (patched `\\t2.ini` config) so each card gets its own cut map;
+            a screened second card reaches 68 SM (two DEF-classified TPCs
+            verified clean, two defective ones left off) — 72 + 68 = 140 SM
+            total on the reference dual-card host, no Xid. Also new:
+            NVJPG check/repair in the codec stage (stock ships it enabled),
+            slim EFI embeds (~1.61 MB), and TPC screening tools
+            (`tools/cuda_check`, Vulkan RT hit-map). See `docs/TPC68.md`.
+            Default install (NVUU rc6, TPC all-off) unchanged.
+
+            **New in v1.5.0 — NVDEC/NVENC + RT/TTU activation (Linux).**
+            The default Linux boot chain is now NVUU all-gates (TPC all-off)
+            -> codec+RT second-stage EFI -> Ubuntu shim. The second stage
+            clears the volatile NVDEC/NVENC fuse-shadow disables (TU102 has
+            one NVDEC and one NVENC per GPU; no OTP/`FUSE_WDATA` writes) and
+            then enables `OPT_SM_TTU_EN` (RT cores) — each write fail-closed
+            with exact readback and rollback. Production-verified on a
+            three-card host (kernel 6.8) and a single 20 GiB card
+            (kernel 7.0): 60 SM, Gen3 x16, codec `verify.sh --functional`
+            PASS (H.264/HEVC NVENC+NVDEC), Vulkan ray-query/stress PASS, no
+            NVRM Xid. Also fixes boot-entry lookup for efibootmgr's
+            TAB-separated output, refuses NVUU deployment without the
+            patch-11 driver stack, and works around the NVUU generator
+            dead-GPU device-id bug. **Note:** a full install (not
+            `--efi-only` alone) is required on pre-patch-11 installations.
+            See `docs/NVDEC_NVENC_UNLOCK.md` and `docs/RT_UNLOCK.md`.
+            Windows bundle unchanged.
 
             **New in v1.4.0 — opt-in TPC `all-off` unlock (58 / 60 SM).**
             `50HXUNLK_TPC58.EFI` is shipped as a separate release asset

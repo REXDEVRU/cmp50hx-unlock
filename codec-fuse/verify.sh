@@ -165,6 +165,8 @@ for bdf in cards:
                 "OPT_NVENC_DISABLE": rd(0x21414),
                 "STATUS_OPT_NVDEC": rd(0x21C24),
                 "STATUS_OPT_NVENC": rd(0x21D68),
+                "OPT_NVJPG_DISABLE": rd(0x21370),
+                "STATUS_OPT_NVJPG": rd(0x21C0C),
             }
             win = [rd(0x830000 + off) for off in (0, 4, 8, 12)]
     except OSError as exc:
@@ -179,13 +181,15 @@ for bdf in cards:
                     ("FLOORSWEEP_PLM", "PMGR_E5C4", "PMGR_E2B0", "PMGR_E2B4")))
     codec_ok = (vals["OPT_NVDEC_DISABLE"] == 6 and vals["OPT_NVENC_DISABLE"] == 0 and
                 vals["STATUS_OPT_NVDEC"] == 6 and vals["STATUS_OPT_NVENC"] == 2)
+    jpg_ok = (vals["OPT_NVJPG_DISABLE"] == 0 and vals["STATUS_OPT_NVJPG"] == 1)
     rt_ok = vals["OPT_SM_TTU_EN"] == 1
     win_ok = win[0] != 0xBADF1301 and win[0] != 0xFFFFFFFF and win[3] != 0xBADF1301
-    ok = gates_ok and codec_ok and rt_ok and win_ok
+    ok = gates_ok and codec_ok and jpg_ok and rt_ok and win_ok
     print(
         f"{'PASS' if ok else 'FAIL'} {bdf}: gates={gates_ok} "
         f"NVDEC={vals['OPT_NVDEC_DISABLE']:#x}/{vals['STATUS_OPT_NVDEC']:#x} "
         f"NVENC={vals['OPT_NVENC_DISABLE']:#x}/{vals['STATUS_OPT_NVENC']:#x} "
+        f"NVJPG={vals['OPT_NVJPG_DISABLE']:#x}/{vals['STATUS_OPT_NVJPG']:#x} "
         f"RT={vals['OPT_SM_TTU_EN']:#x} "
         f"NVDEC0={[f'{w:08x}' for w in win]}"
     )
@@ -193,6 +197,10 @@ for bdf in cards:
         errors.append(f"{bdf}: fuse gate precondition check failed")
     if not codec_ok:
         errors.append(f"{bdf}: codec fuse/status check failed")
+    if not jpg_ok:
+        errors.append(f"{bdf}: NVJPG fuse/status check failed "
+                      f"(dis={vals['OPT_NVJPG_DISABLE']:#x} status={vals['STATUS_OPT_NVJPG']:#x}, "
+                      "expected 0/1; stock CMP 50HX ships NVJPG enabled)")
     if not rt_ok:
         errors.append(f"{bdf}: OPT_SM_TTU_EN is {vals['OPT_SM_TTU_EN']:#x}, expected 0x1 "
                       "(old codec-only install? rerun install.sh --efi-only and reboot)")
@@ -249,8 +257,19 @@ if (( FUNCTIONAL == 1 )); then
             -c:v h264_cuvid -gpu 0 -i "$tmp/ref.h264" -f null - < /dev/null || ok=0
         CUDA_VISIBLE_DEVICES="$uuid" timeout 30 ffmpeg -nostdin -hide_banner -loglevel error \
             -c:v hevc_cuvid -gpu 0 -i "$tmp/ref.hevc" -f null - < /dev/null || ok=0
+        # NVJPG: stock-enabled on CMP 50HX; exercise it only when this
+        # FFmpeg build exposes mjpeg_nvenc (absence is not a failure).
+        jpg_note=""
+        if ffmpeg -hide_banner -encoders 2>/dev/null | grep -q ' mjpeg_nvenc '; then
+            CUDA_VISIBLE_DEVICES="$uuid" timeout 30 ffmpeg -nostdin -hide_banner -loglevel error \
+                -f lavfi -i testsrc2=size=1280x720:rate=60 -t 1 -pix_fmt yuv420p \
+                -c:v mjpeg_nvenc -gpu 0 -f null - < /dev/null || ok=0
+            jpg_note=" mjpeg_nvenc"
+        else
+            jpg_note=" mjpeg_nvenc(SKIP:no encoder in this ffmpeg)"
+        fi
         if (( ok == 1 )); then
-            echo "PASS GPU $idx ($uuid): h264_nvenc hevc_nvenc h264_cuvid hevc_cuvid"
+            echo "PASS GPU $idx ($uuid): h264_nvenc hevc_nvenc h264_cuvid hevc_cuvid$jpg_note"
         else
             echo "FAIL GPU $idx ($uuid): one or more codec smoke tests failed"
             failed=1

@@ -7,6 +7,9 @@
  *   stress  : rounds x iterations dispatches of 256 invocations each.
  *   bench   : warmup + measured rounds of a larger dispatch package; prints
  *             per-round Mray/s and a median plus one BENCH_JSON line.
+ *   hitmap  : per-pixel ray-query hit map over the triangle (256x256); the
+ *             host checks the expected triangle coverage and reports any
+ *             unexpected-miss 8x8 tiles (defective-TPC screen).
  *
  * The ray/stress/bench modes refuse to create a device or submit work unless
  * the selected GPU exposes OPT_SM_TTU_EN (BAR0+0x21168) bit 0 = 1 through
@@ -16,6 +19,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +29,11 @@
 #include <unistd.h>
 
 #include <vulkan/vulkan.h>
+
+/* Hit-map geometry; must match rayquery_hitmap.comp (256x256, 8x8 tiles). */
+#define HM_W 256u
+#define HM_H 256u
+#define HM_TILE 8u
 
 #define CHECK_VK(expr)                                                         \
     do {                                                                       \
@@ -389,12 +398,14 @@ int main(int argc, char **argv) {
     int is_ray = !strcmp(mode, "ray");
     int is_stress = !strcmp(mode, "stress");
     int is_bench = !strcmp(mode, "bench");
-    if (!is_control && !is_ray && !is_stress && !is_bench) {
-        fprintf(stderr, "mode must be control, ray, stress or bench\n");
+    int is_hitmap = !strcmp(mode, "hitmap");
+    if (!is_control && !is_ray && !is_stress && !is_bench && !is_hitmap) {
+        fprintf(stderr, "mode must be control, ray, stress, bench or hitmap\n");
         return 2;
     }
     if (!shader) {
-        shader = is_control ? "control.spv" : "rayquery.spv";
+        shader = is_control ? "control.spv"
+                            : (is_hitmap ? "rayquery_hitmap.spv" : "rayquery.spv");
     }
     if (iterations <= 0) {
         iterations = is_bench ? 500 : 200;
@@ -572,7 +583,8 @@ int main(int argc, char **argv) {
     CHECK_VK(vkCreateCommandPool(dev, &cpci, NULL, &pool));
 
     Buf outbuf;
-    if (create_buf(dev, pd, 16, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+    size_t out_size = is_hitmap ? (size_t)HM_W * HM_H * sizeof(uint32_t) : 16;
+    if (create_buf(dev, pd, out_size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                    VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
@@ -582,7 +594,11 @@ int main(int argc, char **argv) {
     }
 
     uint32_t out_groups = 1;
-    if (is_stress) {
+    uint32_t out_group_y = 1;
+    if (is_hitmap) {
+        out_groups = HM_W / HM_TILE;
+        out_group_y = HM_H / HM_TILE;
+    } else if (is_stress) {
         out_groups = 256;
     } else if (is_bench) {
         out_groups = (uint32_t)groups;
@@ -895,7 +911,7 @@ int main(int argc, char **argv) {
                                 &dset, 0, NULL);
         int dispatches = (is_ray || is_stress || is_bench) ? iterations : 1;
         for (int i = 0; i < dispatches; i++) {
-            vkCmdDispatch(cb, out_groups, 1, 1);
+            vkCmdDispatch(cb, out_groups, out_group_y, 1);
         }
         CHECK_VK(vkEndCommandBuffer(cb));
         VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -918,6 +934,50 @@ int main(int argc, char **argv) {
             } else {
                 printf("control: PASS values=%08x/%08x/%08x/%08x\n",
                        result[0], result[1], result[2], result[3]);
+            }
+            break;
+        }
+        if (is_hitmap) {
+            /* Expected coverage of triangle (0,0)-(1,0)-(0,1) at pixel
+             * centres; a 2-pixel band along the hypotenuse is excluded
+             * from the verdict because its centres sit on the edge. */
+            const float band = 2.0f / (float)HM_W;
+            uint32_t bad = 0, wrong_type = 0, excluded = 0;
+            uint32_t tiles_x = HM_W / HM_TILE, tiles_y = HM_H / HM_TILE;
+            for (uint32_t ty = 0; ty < tiles_y; ty++) {
+                for (uint32_t tx = 0; tx < tiles_x; tx++) {
+                    uint32_t tile_bad = 0;
+                    for (uint32_t y = ty * HM_TILE; y < (ty + 1) * HM_TILE; y++) {
+                        for (uint32_t x = tx * HM_TILE; x < (tx + 1) * HM_TILE; x++) {
+                            float u = ((float)x + 0.5f) / (float)HM_W;
+                            float v = ((float)y + 0.5f) / (float)HM_H;
+                            uint32_t got = result[y * HM_W + x];
+                            if (got > 1u) {
+                                wrong_type++;
+                                tile_bad++;
+                            } else if (fabsf(u + v - 1.0f) < band) {
+                                excluded++;
+                            } else if ((got == 1u) != (u + v < 1.0f)) {
+                                tile_bad++;
+                            }
+                        }
+                    }
+                    if (tile_bad) {
+                        fprintf(stderr,
+                                "hitmap tile (%u,%u): unexpected=%u\n",
+                                tx, ty, tile_bad);
+                        bad += tile_bad;
+                    }
+                }
+            }
+            if (bad == 0) {
+                printf("hitmap: PASS %ux%u bad=0 wrong_type=0 excluded_band=%u\n",
+                       HM_W, HM_H, excluded);
+            } else {
+                fprintf(stderr,
+                        "hitmap: FAIL %ux%u bad=%u wrong_type=%u excluded_band=%u\n",
+                        HM_W, HM_H, bad, wrong_type, excluded);
+                rc = 1;
             }
             break;
         }

@@ -1,0 +1,31 @@
+#version 460
+#extension GL_EXT_ray_query : require
+
+// Per-pixel ray-query hit map over the single-triangle TLAS used by
+// vk_rt_bench (vertices (0,0,0), (1,0,0), (0,1,0) on z=0). Each invocation
+// casts one ray from z=1 straight down at its pixel centre mapped into the
+// unit square and stores the intersection type (1 = hit, 0 = miss) at
+// px[y * 256 + x]. The host recomputes the expected triangle coverage
+// (u + v < 1) so a defective TPC shows up as unexpected miss tiles.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT topLevelAS;
+
+layout(set = 0, binding = 1, std430) buffer Out {
+    uint px[];
+} outb;
+
+void main() {
+    uint x = gl_GlobalInvocationID.x;
+    uint y = gl_GlobalInvocationID.y;
+    if (x >= 256u || y >= 256u) {
+        return;
+    }
+    vec3 origin = vec3((float(x) + 0.5) / 256.0, (float(y) + 0.5) / 256.0, 1.0);
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, topLevelAS, gl_RayFlagsOpaqueEXT, 0xff,
+                          origin, 0.001, vec3(0.0, 0.0, -1.0), 100.0);
+    rayQueryProceedEXT(q);
+    outb.px[y * 256u + x] = rayQueryGetIntersectionTypeEXT(q, true);
+}

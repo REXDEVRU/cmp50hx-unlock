@@ -1,6 +1,6 @@
 [Unit]
 Description=CMP 50HX PCIe Gen3/Gen2 unlock and auto-retrain (direct BAR0 policy; CMP50_PCIE_GEN=2 in EnvironmentFile for Gen2 only)
-Documentation=https://github.com/REXDEVRU/cmp50hx-unlock
+Documentation=https://github.com/nvlight/cmp50hx-unlock
 
 [Service]
 Type=oneshot

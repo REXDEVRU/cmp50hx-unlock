@@ -3,7 +3,7 @@
 # Ubuntu/Debian. One script, one command:
 #
 #   sudo bash ./install.sh
-#   curl -fsSL https://raw.githubusercontent.com/REXDEVRU/cmp50hx-unlock/master/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/nvlight/cmp50hx-unlock/master/install.sh | sudo bash
 #
 # What it installs by default:
 #   * patched NVIDIA 610.43.03 kernel modules, userland, Gen3 trainer,
@@ -20,6 +20,15 @@
 #   --rebar-32g              request a 32 GiB BAR1 instead of 16 GiB
 #   --tpc                    with --repo-efi: build the repository TPC58 EFI;
 #                            in default NVUU mode TPC all-off is already enabled
+#   --tpc68                  NVUU mode only: use NVUU v2.3.0-rc7 and unlock a
+#                            whole fuse-disabled GPC through its two-pass PCIe
+#                            FLR (gpc_unlock + explicit tpc_unlock list generated
+#                            from the read-only TPC diagnostic; on multi-GPU
+#                            hosts a second, config-patched NVUU pass applies
+#                            healthy all-off to the remaining cards; see
+#                            docs/TPC68.md). Experimental; the diag must run on a
+#                            stock/locked boot so it can see the cut map.
+#                            With --tpc68, CMP_NVUU_ZIP must be the rc7 zip.
 #   --repo-efi               use the repository-built EFI instead of NVUU
 #                            (standard EFI; with --tpc the single-GPU TPC58 EFI).
 #                            The codec+RT stage is skipped because this EFI does
@@ -51,20 +60,26 @@
 set -Eeuo pipefail
 
 readonly driver_version="610.43.03"
-readonly repo_tarball="${CMP_REPO_TARBALL:-https://github.com/REXDEVRU/cmp50hx-unlock/archive/refs/heads/master.tar.gz}"
+readonly repo_tarball="${CMP_REPO_TARBALL:-https://github.com/nvlight/cmp50hx-unlock/archive/refs/heads/master.tar.gz}"
 readonly nvidia_run_url="https://us.download.nvidia.com/XFree86/Linux-x86_64/${driver_version}/NVIDIA-Linux-x86_64-${driver_version}.run"
 # SHA-256 of the .run package above, pinned from the official download.
 readonly nvidia_run_sha256="45e2d4c134a23c35e50f253a4aa63e7e5e8d17e3d185d4a07c8a58e9612ed392"
 readonly install_dir="${CMP_INSTALL_DIR:-/opt/cmp50hx-unlock}"
 readonly krel="$(uname -r)"
 
-readonly nvuu_version="v2.3.0-rc6"
-readonly nvuu_zip_name="nv-uefi-unlocker-${nvuu_version}.zip"
-readonly nvuu_url="https://github.com/physicsdolphin/nv-uefi-unlocker/releases/download/${nvuu_version}/${nvuu_zip_name}"
-readonly nvuu_sha256="d5791793de5dd36eee5cfc8e539c4330c2cea7a3aad8136addcc870b05dabb7c"
+nvuu_version="v2.3.0-rc6"
+nvuu_zip_name="nv-uefi-unlocker-${nvuu_version}.zip"
+nvuu_url="https://github.com/physicsdolphin/nv-uefi-unlocker/releases/download/${nvuu_version}/${nvuu_zip_name}"
+nvuu_sha256="d5791793de5dd36eee5cfc8e539c4330c2cea7a3aad8136addcc870b05dabb7c"
+# NVUU v2.3.0-rc7 adds the whole-GPC two-pass PCIe FLR path (gpc_unlock);
+# selected only by --tpc68. Zip SHA-256 from the rc7 SHA256SUMS file.
+readonly nvuu_rc7_version="v2.3.0-rc7"
+readonly nvuu_rc7_sha256="679641cc7588193a4f94a2cd80376ba98eb647175a001bbf61603a84e44ecc5f"
 
 readonly codec_efi_name="50HXUNLK-CODEC.EFI"
 readonly nvuu_efi_name="50HXUNLK-NVUU.EFI"
+readonly nvuu2_efi_name="50HXUNLK-NVUU2.EFI"
+readonly nvuu2_chain_target='\EFI\50HX\50HXUNLK-NVUU2.EFI'
 readonly repo_efi_name="50HXUNLK.EFI"
 readonly repo_tpc_efi_name="50HXUNLK_TPC58.EFI"
 readonly codec_chain_target='\EFI\50HX\50HXUNLK-CODEC.EFI'
@@ -113,6 +128,7 @@ efi_only=0
 repo_efi=0
 no_codec=0
 tpc=0
+tpc68=0
 allow_single_gpu_tpc=0
 fb_20g=0
 dry_run=0
@@ -136,6 +152,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --tpc)
             tpc=1
+            shift
+            ;;
+        --tpc68)
+            tpc68=1
             shift
             ;;
         --allow-single-gpu-tpc)
@@ -187,8 +207,17 @@ fi
 if (( no_efi == 1 && repo_efi == 1 )); then
     die "--repo-efi requires EFI deployment; remove --no-efi"
 fi
-if (( no_efi == 1 && (tpc == 1 || fb_20g == 1 || allow_single_gpu_tpc == 1) )); then
-    die "--tpc, --fb-20g and --allow-single-gpu-tpc require EFI deployment; remove --no-efi"
+if (( no_efi == 1 && (tpc == 1 || fb_20g == 1 || allow_single_gpu_tpc == 1 || tpc68 == 1) )); then
+    die "--tpc, --tpc68, --fb-20g and --allow-single-gpu-tpc require EFI deployment; remove --no-efi"
+fi
+if (( tpc68 == 1 && repo_efi == 1 )); then
+    die "--tpc68 uses the NVUU rc7 two-pass FLR path; remove --repo-efi (the repository EFI has no whole-GPC FLR)"
+fi
+if (( tpc68 == 1 )); then
+    nvuu_version="${nvuu_rc7_version}"
+    nvuu_zip_name="nv-uefi-unlocker-${nvuu_version}.zip"
+    nvuu_url="https://github.com/physicsdolphin/nv-uefi-unlocker/releases/download/${nvuu_version}/${nvuu_zip_name}"
+    nvuu_sha256="${nvuu_rc7_sha256}"
 fi
 if (( efi_only == 1 && rebar_selector == 9 )); then
     die "--rebar-32g only applies to a Linux stack install (drop --efi-only)"
@@ -243,7 +272,11 @@ if (( dry_run == 1 )); then
             fi
             printf '+ generate TU10x all-gates NVUU layout in %q using %q\n' "${install_dir}/cache/nvuu" "${display_repo}/efi-unlock/blobs/gsp_rm_boot_dbg.bin"
             printf '+ deploy NVUU EFI/assets to ESP root and EFI/50HX/%s\n' "${nvuu_efi_name}"
-            if (( fb_20g == 1 )); then
+            if (( tpc68 == 1 )); then
+                printf '+ python3 %q --tpc68-config  (read-only; needs a stock/locked boot)\n' "${display_repo}/linux-gen3/cmp50hx-tpc-diag.py"
+                printf '+ tx.ini: gpc_unlock + explicit tpc_unlock list from the diagnostic (whole-GPC two-pass FLR)\n'
+                printf '+ multi-GPU: pass-2 patched NVUU (reads \\t2.ini, tpc_unlock=all-off) chained before the codec stage\n'
+            elif (( fb_20g == 1 )); then
                 printf '+ tx.ini: tpc_unlock = all-off, quadro = false, fb_gb = 20\n'
             else
                 printf '+ tx.ini: tpc_unlock = all-off, quadro = false\n'
@@ -475,6 +508,9 @@ list_boot_ids() {
         if [[ "${line}" =~ ^Boot([0-9A-F]{4})\*?[[:space:]]+(.*)$ ]]; then
             id="${BASH_REMATCH[1]}"
             text="${BASH_REMATCH[2]}"
+            # efibootmgr separates the label from the file path with a TAB
+            # ("Boot0006* label<TAB>HD(...)"); strip it or no entry ever matches.
+            text="${text%%$'\t'*}"
             if [[ "${text}" == "${label}" ]]; then
                 printf '%s\n' "${id}"
             fi
@@ -601,6 +637,24 @@ prepare_nvuu() {
         && -f "${pkg}/EFI/BOOT/BOOTX64.EFI" ]] \
         || die "NVUU archive layout is incomplete"
     chmod +x "${pkg}/make-usbroot.sh" "${pkg}/assets-x86_64-linux"
+    # Work around an NVUU generator bug (present in rc6 and rc7): local_gpu_rows() feeds the
+    # first four characters of nvidia-smi stdout into family_of_dev(); with
+    # no usable GPU, nvidia-smi prints "No devices were found" (stdout), so
+    # the device id becomes "node" and generation dies with
+    # '0xnode: value too great for base'. Skip non-hex device ids instead;
+    # the lspci fallback then enumerates the card correctly.
+    python3 - "${pkg}/make-usbroot.sh" <<'PYEOF' \
+        || die "failed to patch NVUU make-usbroot.sh for dead-GPU hosts"
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+s = p.read_text()
+old = '            [ "${#dev}" -eq 4 ] || continue\n'
+new = old + '            case "$dev" in *[!0-9a-f]*) continue ;; esac\n'
+if old not in s:
+    sys.exit("make-usbroot.sh: expected device-id guard anchor not found")
+p.write_text(s.replace(old, new, 1))
+PYEOF
 
     gen="${nvuu_cache}/usbroot"
     work="${nvuu_cache}/inputs"
@@ -631,8 +685,30 @@ prepare_nvuu() {
     NVUU_GEN_DIR="${gen}"
 }
 
+# NVUU leaves the FEAT/FLOORSWEEP PLM gates all-open (0xFFFFFFFF). Only the
+# patch-11 driver accepts that handoff (cmp50_preunlocked_handoff module
+# parameter, set to 1 in /etc/modprobe.d/cmp50hx-unlock.conf by the full
+# installer); older builds (patches 01-10) fail GSP-RM init after an NVUU
+# boot ("SIGNED_EXACT_STATE_MISMATCH" / "Cannot initialize GSP firmware
+# RM") and the GPU disappears from the OS. Refuse to switch the boot entry
+# to NVUU until the installed stack can actually consume it.
+# CMP_SKIP_BOOT_ENTRY=1 (fake-ESP tests) bypasses this check.
+check_nvuu_driver_stack() {
+    [[ "${CMP_SKIP_BOOT_ENTRY:-0}" == "1" ]] && return 0
+    local mod_path
+    mod_path="$(modinfo -n nvidia 2>/dev/null || true)"
+    [[ -n "${mod_path}" && -f "${mod_path}" ]] \
+        || die "NVUU EFI needs the patched nvidia module (patch 11) but none is installed for kernel ${krel}; run the full installer without --efi-only first"
+    modinfo -p nvidia 2>/dev/null | grep -q '^cmp50_preunlocked_handoff' \
+        || die "installed nvidia module (${mod_path}) lacks patch 11 (cmp50_preunlocked_handoff); an NVUU boot would leave the GPU unusable by the driver. Rebuild the modules with the full installer (no --efi-only)"
+    grep -qs 'cmp50_preunlocked_handoff=1' /etc/modprobe.d/cmp50hx-unlock.conf \
+        || die "cmp50_preunlocked_handoff=1 is not set in /etc/modprobe.d/cmp50hx-unlock.conf; an NVUU boot would leave the GPU unusable by the driver. Run the full installer (no --efi-only) so it writes the modprobe options"
+    log "NVUU driver stack check PASS: patch 11 present and cmp50_preunlocked_handoff=1"
+}
+
 install_nvuu() {
     local gen backup marker ext
+    check_nvuu_driver_stack
     prepare_nvuu
     gen="${NVUU_GEN_DIR}"
     ensure_esp
@@ -671,7 +747,25 @@ install_nvuu() {
         cp -f "${gen}/tx.ini" "${ESP_MNT}/tx.ini"
     fi
     tx_ini_edit "${ESP_MNT}/tx.ini" ensure "i_know_what_i_am_doing=5" "output=quiet"
-    tx_ini_edit "${ESP_MNT}/tx.ini" set "tpc_unlock=all-off" "quadro=false"
+    if (( tpc68 == 1 )); then
+        # Whole-GPC two-pass FLR (NVUU rc7): the explicit TPC list comes from
+        # the read-only diagnostic of a stock/locked boot and names every TPC
+        # of the whole-disabled GPC(s) plus the healthy [OFF] TPCs elsewhere.
+        # One tx.ini list cannot describe per-card cut maps, so on multi-GPU
+        # hosts pass 1 (this config) FLRs the target card and leaves the
+        # others SS-only; the pass-2 block below then applies healthy
+        # all-off to every card (docs/TPC68.md).
+        local tpc68_cfg
+        tpc68_cfg="$(python3 "${repo_root}/linux-gen3/cmp50hx-tpc-diag.py" --tpc68-config)" \
+            || die "TPC68 config generation failed (see diagnostic message above); generate it from a stock/locked boot (no NVUU unlock applied yet)"
+        log "tx.ini TPC68 lines from diagnostic: ${tpc68_cfg//$'\n'/; }"
+        tx_ini_edit "${ESP_MNT}/tx.ini" set \
+            "tpc_unlock=$(printf '%s\n' "${tpc68_cfg}" | sed -n 's/^tpc_unlock = //p')" \
+            "gpc_unlock=$(printf '%s\n' "${tpc68_cfg}" | sed -n 's/^gpc_unlock = //p')" \
+            "quadro=false"
+    else
+        tx_ini_edit "${ESP_MNT}/tx.ini" set "tpc_unlock=all-off" "quadro=false"
+    fi
     if (( fb_20g == 1 )); then
         tx_ini_edit "${ESP_MNT}/tx.ini" set "fb_gb=20"
         log "tx.ini: fb_gb = 20 (20 GiB WPR hint)"
@@ -702,6 +796,51 @@ install_nvuu() {
         codec_state="ENABLED (NVDEC/NVENC + RT/TTU via ${codec_efi_name} chained after NVUU)"
     fi
 
+    if (( tpc68 == 1 && gpu_count > 1 )); then
+        # Pass 2: a byte-patched copy of the same rc7 binary whose embedded
+        # config path \tx.ini becomes \t2.ini (same length, incl. the wide
+        # occurrence). It reads the generic all-off config below, applies
+        # healthy [OFF] unlocks to every card (pass 1 left them SS-only),
+        # re-opens the gates for the codec stage, and chains onward.
+        # Pass 1's card is already fully unlocked, so its pass-2 plan
+        # resolves to no changes. Counts are asserted: an rc7 binary with a
+        # different string layout aborts the install instead of deploying a
+        # silently wrong patch.
+        log "building pass-2 NVUU (config path \\\\t2.ini) for ${gpu_count} GPUs"
+        python3 - "${gen}/EFI/BOOT/BOOTX64.EFI" "${ESP_MNT}/EFI/50HX/${nvuu2_efi_name}" <<'PYEOF' \
+            || die "NVUU pass-2 binary patch failed (unexpected rc7 string layout)"
+import sys
+from pathlib import Path
+
+src = Path(sys.argv[1]).read_bytes()
+narrow = src.count(b"\\tx.ini")
+wide = src.count(b"t\x00x\x00.\x00i\x00n\x00i\x00")
+if narrow != 7 or wide != 1:
+    sys.exit(f"unexpected tx.ini occurrence counts: narrow={narrow} wide={wide}")
+out = src.replace(b"\\tx.ini", b"\\t2.ini").replace(
+    b"t\x00x\x00.\x00i\x00n\x00i\x00", b"t\x002\x00.\x00i\x00n\x00i\x00"
+)
+if len(out) != len(src):
+    sys.exit("patched binary size changed")
+Path(sys.argv[2]).write_bytes(out)
+PYEOF
+        chmod 0644 "${ESP_MNT}/EFI/50HX/${nvuu2_efi_name}"
+        log "NVUU pass-2 EFI sha256: $(sha256sum "${ESP_MNT}/EFI/50HX/${nvuu2_efi_name}" | awk '{print $1}')"
+        : > "${ESP_MNT}/t2.ini"
+        tx_ini_edit "${ESP_MNT}/t2.ini" ensure "i_know_what_i_am_doing=5" "output=quiet"
+        tx_ini_edit "${ESP_MNT}/t2.ini" set "tpc_unlock=all-off" "quadro=false"
+        if (( fb_20g == 1 )); then
+            tx_ini_edit "${ESP_MNT}/t2.ini" set "fb_gb=20"
+        fi
+        if (( no_codec == 1 )); then
+            tx_ini_edit "${ESP_MNT}/t2.ini" set "chain_target=${shim_chain_target}"
+        else
+            tx_ini_edit "${ESP_MNT}/t2.ini" set "chain_target=${codec_chain_target}"
+        fi
+        tx_ini_edit "${ESP_MNT}/tx.ini" set "chain_target=${nvuu2_chain_target}"
+        log "tx.ini chain_target -> pass-2 NVUU; t2.ini chain_target -> ${no_codec:+shim}${no_codec:-codec stage}"
+    fi
+
     sync
     create_boot_entry "${nvuu_boot_label}" "\\EFI\\50HX\\${nvuu_efi_name}" ""
     log "NVUU EFI sha256: $(sha256sum "${ESP_MNT}/EFI/50HX/${nvuu_efi_name}" | awk '{print $1}')"
@@ -710,6 +849,12 @@ install_nvuu() {
     fi
     log "tx.ini chain_target: $(grep -aE '^chain_target' "${ESP_MNT}/tx.ini" | tr -d '\r')"
     efi_state="NVUU ${nvuu_version} TU10x all-gates (${nvuu_efi_name})"
+    if (( tpc68 == 1 )); then
+        efi_state+=" + whole-GPC two-pass FLR (--tpc68)"
+        if (( gpu_count > 1 )); then
+            efi_state+=" + pass-2 all-off NVUU (${nvuu2_efi_name})"
+        fi
+    fi
 }
 
 install_repo_efi() {
@@ -826,7 +971,14 @@ if (( efi_only == 0 )); then
     for mod in nvidia nvidia-uvm nvidia-modeset nvidia-drm nvidia-peermem; do
         path="$(modinfo -n "${mod}" 2>/dev/null || true)"
         [[ -n "${path}" && -f "${path}" ]] || continue
-        [[ "${path}" == "${dest_dir}/${mod}.ko" ]] && continue
+        if [[ "${path}" == "${dest_dir}/${mod}.ko" ]]; then
+            # Previous build already lives at the destination: back it up
+            # before overwriting, or a driver rollback becomes impossible.
+            mkdir -p "${backup_dir}$(dirname "${path}")"
+            cp -a "${path}" "${backup_dir}${path}"
+            log "backed up ${path} (previous build at destination)"
+            continue
+        fi
         mkdir -p "${backup_dir}$(dirname "${path}")"
         case "${path}" in
             "${dest_dir}"/*)
@@ -1055,9 +1207,12 @@ if (( efi_only == 0 )); then
 else
     backup_dir="(not used; --efi-only)"
 fi
-verify_script="${install_dir}/codec-fuse/verify.sh"
+# Prefer the tree this run actually installed from: with --efi-only the
+# /opt tree may be an older release whose verify.sh knows nothing about
+# the codec/RT stage that was just deployed.
+verify_script="${repo_root}/codec-fuse/verify.sh"
 if [[ ! -f "${verify_script}" ]]; then
-    verify_script="${repo_root}/codec-fuse/verify.sh"
+    verify_script="${install_dir}/codec-fuse/verify.sh"
 fi
 
 echo

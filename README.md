@@ -1,10 +1,18 @@
-Русская версия: [README.RU.md](README.RU.md) · [20 GB guide](docs/20GB.md) · [20 GB guide (RU)](docs/20GB_RU.md) · [Linux Gen3 guide](docs/LINUX-GEN3.md) · [Linux Gen3 guide (RU)](docs/LINUX-GEN3.RU.md) · [+2 SM / 58 SM guide](docs/TPC58.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [NVDEC/NVENC guide](docs/NVDEC_NVENC_UNLOCK.md) · [RT guide](docs/RT_UNLOCK.md)
+Русская версия: [README.RU.md](README.RU.md) · [20 GB guide](docs/20GB.md) · [20 GB guide (RU)](docs/20GB_RU.md) · [Linux Gen3 guide](docs/LINUX-GEN3.md) · [Linux Gen3 guide (RU)](docs/LINUX-GEN3.RU.md) · [+2 SM / 58 SM guide](docs/TPC58.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [Whole-GPC 72 SM guide](docs/TPC68.md) · [NVDEC/NVENC activation (EN)](docs/NVDEC_NVENC_UNLOCK.md) · [RT guide](docs/RT_UNLOCK.md)
 
 # CMP 50HX 610.43.03 unlock guide
 
 This repo builds and installs patched NVIDIA `610.43.03` open kernel modules
 for the CMP 50HX (TU102). This guide records each patch and its validation
 status.
+
+**SM count increased (hardware-verified):** stock-locked cards expose
+56 SM; the opt-in TPC floorsweep/NVUU path lifts them to 58–60 SM, and
+the whole-GPC `--tpc68` two-pass FLR unlock reaches the full die —
+**72 SM** on the reference card (see [whole-GPC guide](docs/TPC68.md)).
+On the two-card reference host the end state is **72 + 68 = 140 SM**
+(second card: healthy cuts + two screened DEF TPCs; two defective DEF
+TPCs left off).
 
 ## One-click install
 
@@ -134,6 +142,23 @@ and need validation. The repository EFI applies TPC to the first detected CMP
 50HX per boot; on a multi-GPU host use the default NVUU path (see
 [Multi-GPU hosts](docs/TPC58.md#multi-gpu-hosts)), and verify CUDA
 `multiProcessorCount` on each device.
+
+## Optional whole-GPC unlock: 60 → 72 SM via two-pass PCIe FLR (`--tpc68`)
+
+**Done and hardware-verified 2027-01-01 on a 20 GiB CMP 50HX.** Where a whole
+GPC is fuse-disabled at every layer (this card's GPC0, all-DEF TPC row), the
+in-place floorsweep path above stops at 60 SM. NVUU v2.3.0-rc7's two-pass
+PCIe FLR (`gpc_unlock` + explicit `tpc_unlock` list generated from the
+read-only diagnostic, `--tpc68`) re-latches the topology to
+6 GPCs: **72 SM / 36 TPC**, verified across three cold boots (CUDA count,
+bit-exact compute screen, Vulkan RT hit-map, codec+RT logs, no Xid).
+On multi-GPU hosts a second NVUU pass (patched config path) applies the
+healthy cuts to the remaining cards; with a second 20 GiB CMP 50HX the
+dkpc production end state is **72 + 68 = 140 SM** (its two screened DEF
+TPCs included, two defective ones excluded). Full procedure and
+per-card warnings are in the [whole-GPC guide](docs/TPC68.md).
+Experimental and per-card: generate the TPC list from the target card's
+own diagnostic, never copy another card's.
 
 ## NVDEC/NVENC and RT/TTU activation (production-verified)
 
@@ -331,7 +356,7 @@ benchmark was run. See [`docs/P2P.md`](docs/P2P.md) for setup and limits.
 On a fresh Ubuntu or Debian system with a CMP 50HX (`10de:1e09`) installed:
 
 ```bash
-git clone https://github.com/REXDEVRU/cmp50hx-unlock.git
+git clone https://github.com/nvlight/cmp50hx-unlock.git
 cd cmp50hx-unlock
 sudo bash ./install.sh
 ```

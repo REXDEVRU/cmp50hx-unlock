@@ -1,10 +1,18 @@
 # Руководство по разблокировке CMP 50HX 610.43.03
 
-[Инструкция для 20 ГБ](docs/20GB_RU.md) · [English 20 GB guide](docs/20GB.md) · [Linux Gen3 (RU)](docs/LINUX-GEN3.RU.md) · [Linux Gen3 (EN)](docs/LINUX-GEN3.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [+2 SM / 58 SM (EN)](docs/TPC58.md) · [Активация NVDEC/NVENC (EN)](docs/NVDEC_NVENC_UNLOCK.md) · [Активация RT (EN)](docs/RT_UNLOCK.md)
+[Инструкция для 20 ГБ](docs/20GB_RU.md) · [English 20 GB guide](docs/20GB.md) · [Linux Gen3 (RU)](docs/LINUX-GEN3.RU.md) · [Linux Gen3 (EN)](docs/LINUX-GEN3.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [+2 SM / 58 SM (EN)](docs/TPC58.md) · [Целый GPC 72 SM](docs/TPC68_RU.md) · [Активация NVDEC/NVENC (EN)](docs/NVDEC_NVENC_UNLOCK.md) · [Активация RT (EN)](docs/RT_UNLOCK.md)
 
 Этот репозиторий собирает и устанавливает патченные открытые модули ядра
 NVIDIA `610.43.03` для CMP 50HX (TU102). В руководстве описаны патчи
 и статус их проверки.
+
+**Количество SM увеличено (проверено на железе):** стоково заблокированные
+карты отдают 56 SM; opt-in TPC floorsweep/NVUU поднимает их до 58–60 SM, а
+разблокировка целого GPC через `--tpc68` (двухпроходный PCIe FLR) доходит до
+полного кристалла — **72 SM** на эталонной карте (см.
+[руководство по целому GPC](docs/TPC68_RU.md)). На двухкарточном эталонном
+хосте итог — **72 + 68 = 140 SM** (вторая карта: здоровые срезы + два
+проверенных DEF-TPC; два дефектных DEF-TPC остаются выключенными).
 
 ## Установка в одну команду
 
@@ -119,6 +127,10 @@ python3 linux-gen3/cmp50hx-tpc-diag.py --verbose
 используй путь NVUU по умолчанию (см.
 [Хосты с несколькими GPU](docs/TPC58_RU.md#хосты-с-несколькими-gpu)), и
 проверяй CUDA `multiProcessorCount` на каждом устройстве.
+
+## Опционально: целый GPC, 60 → 72 SM через двухпроходный PCIe FLR (`--tpc68`)
+
+**Выполнено и проверено на железе 01.01.2027 на CMP 50HX 20 ГБ.** Если целый GPC выключен на заводе на всех слоях (GPC0 этой карты, строка TPC полностью DEF), in-place floorsweep выше останавливается на 60 SM. Двухпроходный PCIe FLR в NVUU v2.3.0-rc7 (`gpc_unlock` + явный список `tpc_unlock`, сгенерированный из read-only диагностики, `--tpc68`) пере-латчивает топологию на 6 GPC: **72 SM / 36 TPC**, проверено на трёх холодных загрузках (счётчик CUDA, побитовый вычислительный экран, hit-map RT, логи codec+RT, без Xid). На мульти-GPU хостах второй проход NVUU (пропатченный путь конфига) применяет здоровые срезы к остальным картам; со второй CMP 50HX 20 ГБ продакшн-итог на dkpc — **72 + 68 = 140 SM** (включая два проверенных DEF-TPC второй карты, два дефектных исключены). Полная процедура и покарточные предупреждения — в [руководстве по целому GPC](docs/TPC68_RU.md). Экспериментально и индивидуально для карты: список TPC генерировать из диагностики целевой карты, чужой не копировать.
 
 ## Активация NVDEC/NVENC и RT/TTU (проверено в продакшене)
 
@@ -309,7 +321,7 @@ GSP-RM, поэтому решением по энергопотреблению 
 На чистой системе Ubuntu или Debian с установленной CMP 50HX (`10de:1e09`):
 
 ```bash
-git clone https://github.com/REXDEVRU/cmp50hx-unlock.git
+git clone https://github.com/nvlight/cmp50hx-unlock.git
 cd cmp50hx-unlock
 sudo bash ./install.sh
 ```

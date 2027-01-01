@@ -15,6 +15,13 @@ guard succeeds on the same card enables the RT/TTU fence-shadow bit
 rolled back if its readback is not `1`. The stage then leaves the values for
 the OS driver and chainloads `\EFI\ubuntu\shimx64.efi`.
 
+After the codec PASS it also checks NVJPG (`OPT_NVJPG_DISABLE` `0x21370` /
+`STATUS_OPT_NVJPG` `0x21C0C`). Stock CMP 50HX ships NVJPG enabled (`0/1`), so
+normally nothing is written; only the exact disabled pair (`1/0`) triggers
+one repair write to `0` with exact readback and rollback, and any other
+reading is logged and left untouched. The NVJPG outcome never gates
+NVDEC/NVENC/RT (see `codec_shadow_logic.h`).
+
 It performs no OTP burn, no VBIOS flash, and no `FUSE_WDATA`/`CMD_WRITE`
 access. The changes are volatile and are re-applied by the boot chain on every
 boot.
@@ -114,9 +121,11 @@ sudo bash /opt/cmp50hx-unlock/codec-fuse/verify.sh --functional
 (`BOOT_EPOCH` must be within 300 seconds of the current boot time) — one
 `RESULT PASS` and one `RT RESULT PASS` per card, with no `FAIL`/`SKIP` and a
 matching `cards processed` — each card's gate and fuse/status registers
-(`NVDEC=6/6`, `NVENC=0/2`, `OPT_SM_TTU_EN=1`), and the live `NVDEC0` window.
+(`NVDEC=6/6`, `NVENC=0/2`, `NVJPG=0/1`, `OPT_SM_TTU_EN=1`), and the live
+`NVDEC0` window.
 With `--functional` it also runs `h264_nvenc`, `hevc_nvenc`, `h264_cuvid`, and
-`hevc_cuvid` on every GPU selected by UUID. It exits non-zero on any failure.
+`hevc_cuvid` on every GPU selected by UUID, plus `mjpeg_nvenc` when the
+FFmpeg build exposes that encoder. It exits non-zero on any failure.
 
 RT execution itself is checked separately with the headless Vulkan probe (it
 needs Vulkan headers and `glslangValidator`):
@@ -146,7 +155,11 @@ then skips the second stage. Re-running `sudo bash ./install.sh --efi-only`
 ## Files
 
 - `codec_clear_efi.c` — UEFI second stage (PCI scan, register verification,
-  codec fuse-shadow write, RT guard/write, separate logs, shim chainload).
+  codec fuse-shadow write, NVJPG check/repair, RT guard/write, separate
+  logs, shim chainload).
+- `codec_shadow_logic.h` / `test_codec_shadow_logic.c` — pure NVJPG
+  guard/readback logic and its host test (stock-enabled pair, exact disabled
+  pair, implausible/poisoned reads).
 - `rt_shadow_logic.h` — pure RT guard, readback, and boot-epoch timestamp
   helpers shared with the host test.
 - `test_rt_shadow_logic.c` — host test: 12 guard/readback cases, 2 extras, and
@@ -164,7 +177,9 @@ then skips the second stage. Re-running `sudo bash ./install.sh --efi-only`
   same boot; it is not standalone.
 - TU102 contains one NVDEC and one NVENC, and both are enabled. NVDEC1/2 and
   NVENC1 do not exist; clearing every disable bit before boot yields no
-  additional engines.
+  additional engines. The single NVJPG engine ships enabled (`0x21370=0`,
+  status `1`); the stage verifies that pair and only repairs an exact
+  disabled pair, without gating the codec/RT results on it.
 - Only `10de:1e09` is targeted; other boards are not validated.
 - x86_64 UEFI, legacy CF8/CFC PCI access, BAR0 below 4 GiB.
 - Ubuntu shim path is hard-coded. Other distributions need a source change.

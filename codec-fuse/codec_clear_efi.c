@@ -6,7 +6,9 @@
  * OPT_NVDEC_DISABLE / OPT_NVENC_DISABLE shadow bits and then, only after the
  * codec guard/readback succeeds on the same card, enables OPT_SM_TTU_EN
  * (BAR0+0x21168, bit 0) = 1.  Both writes are fail-closed, verified by exact
- * readback and rolled back on mismatch.
+ * readback and rolled back on mismatch.  NVJPG is checked separately after
+ * the codec PASS: stock CMP 50HX ships it enabled (0x21370=0, status 1), so
+ * normally nothing is written; its outcome never gates NVDEC/NVENC/RT.
  *
  * No OTP burn, no FUSE_WDATA write, no CMD_WRITE, no PCI config writes unless
  * Memory Space decode is off.  The modifications are volatile and disappear
@@ -21,6 +23,7 @@
 #include <efidevp.h>
 #include <stdarg.h>
 #include "rt_shadow_logic.h"
+#include "codec_shadow_logic.h"
 
 #define CODEC_LOG_PATH L"\\50hx_codec_log.txt"
 #define RT_LOG_PATH L"\\50hx_rt_log.txt"
@@ -272,6 +275,46 @@ static void rt_process_card(UINT32 base, UINT32 bdf, UINT32 id, int codec_ok)
            r.ttu_old, readback, restore, after_restore);
 }
 
+/*
+ * NVJPG check/repair. TU102 CMP 50HX ships NVJPG enabled (DISABLE=0,
+ * STATUS=1); only the exact disabled pair (1/0) triggers one repair write
+ * to 0 with exact readback and rollback. The outcome is logged but never
+ * gates NVDEC/NVENC/RT: the log wording deliberately avoids the
+ * "RESULT PASS/FAIL/SKIP:" tokens verify.sh counts for the codec stage.
+ */
+static void nvjpg_process_card(UINT32 base)
+{
+    UINT32 dis = rd32(base, NVJPG_OPT_DISABLE);
+    UINT32 st = rd32(base, NVJPG_STATUS);
+    UINT32 cp = rd32(base, NVJPG_OPT_DISABLE_CP);
+    UINT32 def = rd32(base, NVJPG_OPT_DEFECTIVE);
+    UINT32 ctrl = rd32(base, NVJPG_CTRL);
+    enum nvjpg_action act = nvjpg_decide(dis, st);
+
+    kprint(L"NVJPG pre dis=%08x status=%08x cp=%08x def=%08x ctrl=%08x\n",
+           dis, st, cp, def, ctrl);
+    if (act == NVJPG_ALREADY_ENABLED) {
+        kprint(L"NVJPG: OK already enabled (no write)\n");
+        return;
+    }
+    if (act == NVJPG_SKIP) {
+        kprint(L"NVJPG: SKIP implausible pair dis=%08x status=%08x (untouched)\n",
+               dis, st);
+        return;
+    }
+    wr32(base, NVJPG_OPT_DISABLE, 0u);
+    uefi_call_wrapper(BS->Stall, 1, 1000);
+    if (nvjpg_readback_ok(rd32(base, NVJPG_OPT_DISABLE),
+                          rd32(base, NVJPG_STATUS))) {
+        kprint(L"NVJPG: OK repaired dis=1->0 status=1\n");
+        return;
+    }
+    wr32(base, NVJPG_OPT_DISABLE, nvjpg_restore_value(dis));
+    uefi_call_wrapper(BS->Stall, 1, 1000);
+    kprint(L"NVJPG: FAIL repair readback dis=%08x status=%08x; restored old\n",
+           rd32(base, NVJPG_OPT_DISABLE), rd32(base, NVJPG_STATUS));
+}
+
 /* returns 1 if card found and processed (even if skipped), 0 on allocation */
 static UINTN process_card(UINTN bus, UINTN dev, UINTN fn)
 {
@@ -382,6 +425,7 @@ static UINTN process_card(UINTN bus, UINTN dev, UINTN fn)
     }
     kprint(L"RESULT PASS: NVDEC_DISABLE=%08x NVENC_DISABLE=%08x (left cleared for driver init)\n",
            rb_nd, rb_ne);
+    nvjpg_process_card(base);
     rt_process_card(base, bdf, id, 1);
     return 1;
 }

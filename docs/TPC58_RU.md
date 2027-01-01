@@ -237,10 +237,12 @@ printf '\r\ntpc_unlock = all-off\r\nquadro = false\r\n' >> usbroot/tx.ini
   upstream результат — 60 SM (`xrip` / NVUU RC6); multi-GPU-тест выше показал
   62/66 SM, но всё выше 60 считать экспериментальным и проверять `ssdiag`,
   compute-стрессом и более длительным прогоном.
-- **Целый GPC** здесь не поднимается: `GR_TOPO` / `RING_ENUM_GPC` фиксируются
-  при reset/DevInit и требуют двухпроходного PCIe FLR (см.
-  `physicsdolphin/nv-uefi-unlocker` v2.3.0-rc7, issue #415, подтверждено
-  только на TU104). SBR не заменяет FLR.
+- **Целый GPC** этим in-place путём не поднимается: `GR_TOPO` /
+  `RING_ENUM_GPC` фиксируются при reset/DevInit и требуют двухпроходного
+  PCIe FLR. Такой путь теперь есть через NVUU v2.3.0-rc7 (`gpc_unlock`,
+  флаг установщика `--tpc68`) и описан отдельно — см.
+  [Разблокировка целого GPC: 60 → 72 SM](TPC68_RU.md), проверено на железе
+  01.01.2027 на карте 20 ГБ с целиком DEF GPC. SBR не заменяет FLR.
 
 ## Linux: handoff уже разблокированной карты (патч 11)
 

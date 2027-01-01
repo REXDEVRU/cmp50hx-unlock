@@ -238,10 +238,13 @@ on such a host.
   multi-GPU test above observed 62/66 SM, but treat anything above 60 as
   experimental and validate with `ssdiag`, a compute stress test and longer
   runtime checks.
-- **Whole-GPC** topology refresh is *not* implemented here: `GR_TOPO` /
-  `RING_ENUM_GPC` are reset/DevInit-latched and require the two-pass PCIe
-  FLR path (see `physicsdolphin/nv-uefi-unlocker` v2.3.0-rc7, issue #415,
-  proven on TU104 only). SBR is not an FLR substitute.
+- **Whole-GPC** topology refresh is *not* implemented in this in-place
+  path: `GR_TOPO` / `RING_ENUM_GPC` are reset/DevInit-latched and require
+  the two-pass PCIe FLR path. That path now exists via NVUU v2.3.0-rc7
+  (`gpc_unlock`, installer `--tpc68`) and is documented separately —
+  see [Whole-GPC unlock: 60 → 72 SM](TPC68.md), hardware-verified
+  2027-01-01 on a 20 GiB card with a whole-DEF GPC. SBR is not an FLR
+  substitute.
 
 ## Linux: pre-unlocked handoff (patch 11)
 
