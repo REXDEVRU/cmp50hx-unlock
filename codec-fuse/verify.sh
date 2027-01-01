@@ -10,7 +10,8 @@ usage() {
 usage: sudo ./verify.sh [options]
 
 Read-only checks on a booted host:
-  * NVUU tx.ini chain_target points at the codec+RT second-stage EFI;
+  * NVUU tx.ini chain_target points at the codec+RT second-stage EFI
+    (directly, or through t2.ini..t9.ini in --tpc-plan/--tpc68 multi-pass mode);
   * codec and RT logs are from the current boot (BOOT_EPOCH vs /proc/stat btime);
   * codec log has one RESULT PASS per CMP 50HX and no FAIL/SKIP;
   * RT log has one RT RESULT PASS per CMP 50HX and no FAIL/SKIP;
@@ -66,14 +67,45 @@ if not tx.is_file():
     print(f"FAIL: missing {tx}")
     sys.exit(1)
 tx_data = tx.read_bytes()
-m = re.search(rb"(?m)^chain_target = ([^\r\n]*)", tx_data)
-chain_target = m.group(1).decode(errors="replace") if m else ""
+def read_chain(path):
+    m = re.search(rb"(?m)^chain_target\s*=\s*([^\r\n]*)", path.read_bytes())
+    return m.group(1).decode(errors="replace").strip() if m else ""
+
+chain_target = read_chain(tx)
+chain_configs = [tx]
 if chain_target == shim_target:
     print("FAIL: codec+RT second stage is disabled (--no-codec): chain_target is the Ubuntu shim")
     print("      run: sudo bash ./install.sh --efi-only && sudo reboot")
     sys.exit(1)
-if chain_target != target:
-    errors.append(f"tx.ini chain_target is not {target!r}")
+# Multi-pass NVUU configs (--tpc68 pass 2, --tpc-plan per-card passes) chain
+# tx.ini -> NVUU2 -> NVUU3 -> ... -> codec. Follow the pass configs on the ESP;
+# older installations still chain tx.ini directly to the codec.
+seen_configs = {str(tx)}
+for _ in range(10):
+    if chain_target == target:
+        break
+    match = re.fullmatch(
+        r"\\EFI\\50HX\\50HXUNLK-NVUU(\d+)\.EFI", chain_target, re.I)
+    if match and 2 <= int(match.group(1)) <= 9:
+        next_cfg = esp / f"t{int(match.group(1))}.ini"
+        if str(next_cfg) in seen_configs:
+            errors.append(f"NVUU chain cycle at {next_cfg.name}")
+            break
+        if not next_cfg.is_file():
+            errors.append(
+                f"{chain_configs[-1].name} chain_target {chain_target!r} "
+                f"needs missing {next_cfg.name}")
+            break
+        seen_configs.add(str(next_cfg))
+        chain_configs.append(next_cfg)
+        chain_target = read_chain(next_cfg)
+    else:
+        errors.append(
+            f"{chain_configs[-1].name} chain_target is not {target!r}: "
+            f"{chain_target!r}")
+        break
+else:
+    errors.append("NVUU chain is longer than 10 configs (possible loop)")
 if not codec.is_file() or codec.stat().st_size == 0:
     errors.append(f"missing codec EFI {codec}")
 
@@ -138,6 +170,7 @@ if rt_log.is_file() and rt_processed != len(cards):
 
 if codec.is_file():
     print(f"codec EFI sha256: {hashlib.sha256(codec.read_bytes()).hexdigest()}")
+print(f"chain configs: {' -> '.join(p.name for p in chain_configs)}")
 print(f"chain_target: {chain_target or '(missing)'}")
 print(f"codec log: {codec_passes} PASS, {codec_processed} processed, cards={len(cards)}")
 print(f"RT log: {rt_passes} PASS, {rt_processed} processed, cards={len(cards)}")
