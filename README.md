@@ -1,4 +1,4 @@
-Русская версия: [README.RU.md](README.RU.md) · [20 GB guide](docs/20GB.md) · [20 GB guide (RU)](docs/20GB_RU.md) · [Linux Gen3 guide](docs/LINUX-GEN3.md) · [Linux Gen3 guide (RU)](docs/LINUX-GEN3.RU.md) · [+2 SM / 58 SM guide](docs/TPC58.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [Whole-GPC 72 SM guide](docs/TPC68.md) · [NVDEC/NVENC activation (EN)](docs/NVDEC_NVENC_UNLOCK.md) · [RT guide](docs/RT_UNLOCK.md)
+Русская версия: [README.RU.md](README.RU.md) · [20 GB guide](docs/20GB.md) · [20 GB guide (RU)](docs/20GB_RU.md) · [Linux Gen3 guide](docs/LINUX-GEN3.md) · [Linux Gen3 guide (RU)](docs/LINUX-GEN3.RU.md) · [+2 SM / 58 SM guide](docs/TPC58.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [Whole-GPC 72 SM guide](docs/TPC68.md) · [Per-card 72 SM plan](docs/TPC72.md) · [NVDEC/NVENC activation (EN)](docs/NVDEC_NVENC_UNLOCK.md) · [RT guide](docs/RT_UNLOCK.md)
 
 # CMP 50HX 610.43.03 unlock guide
 
@@ -159,6 +159,18 @@ TPCs included, two defective ones excluded). Full procedure and
 per-card warnings are in the [whole-GPC guide](docs/TPC68.md).
 Experimental and per-card: generate the TPC list from the target card's
 own diagnostic, never copy another card's.
+
+## Optional per-card TPC plan (`--tpc-plan`)
+
+`sudo bash ./install.sh --tpc-plan FILE` deploys one `select_bdf`-pinned
+NVUU rc7 pass per card from a strict explicit plan (`tx.ini` + `t2.ini`..
+`t9.ini`), so cards with different cut maps do not affect each other. It
+accepts only explicit `GPCx.TPCy` lists (no automatic `all-off`/`all-off-def`
+modes); DEF/CP candidates must be screened before being named. Use it when
+the generic `--tpc68` multi-GPU pass is not enough, for example to reach
+72 SM on cards with different DEF sets. First install must be a full install
+(patch-11 module); later plan iterations can use `--efi-only`. Format,
+screening commands, limits and rollback: [docs/TPC72.md](docs/TPC72.md).
 
 ## NVDEC/NVENC and RT/TTU activation (production-verified)
 

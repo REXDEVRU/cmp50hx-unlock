@@ -29,6 +29,18 @@
 #                            docs/TPC68.md). Experimental; the diag must run on a
 #                            stock/locked boot so it can see the cut map.
 #                            With --tpc68, CMP_NVUU_ZIP must be the rc7 zip.
+#   --tpc-plan FILE          NVUU mode only: use NVUU v2.3.0-rc7 and deploy a
+#                            per-card explicit TPC plan from FILE (one [BDF]
+#                            section per CMP 50HX; see docs/TPC72.md). Every
+#                            section becomes its own select_bdf-pinned NVUU
+#                            pass (tx.ini + t2.ini..t9.ini with patched rc7
+#                            copies), so cards with different cut maps never
+#                            affect each other. tpc_unlock accepts only explicit
+#                            GPCx.TPCy positions (no all-off modes); a whole-GPC
+#                            gpc_unlock requires all six TPCs of that GPC.
+#                            DEF/CP TPCs must be screened before being named.
+#                            Mutually exclusive with --tpc68/--repo-efi/--no-efi.
+#                            With --tpc-plan, CMP_NVUU_ZIP must be the rc7 zip.
 #   --repo-efi               use the repository-built EFI instead of NVUU
 #                            (standard EFI; with --tpc the single-GPU TPC58 EFI).
 #                            The codec+RT stage is skipped because this EFI does
@@ -129,6 +141,7 @@ repo_efi=0
 no_codec=0
 tpc=0
 tpc68=0
+tpc_plan=''
 allow_single_gpu_tpc=0
 fb_20g=0
 dry_run=0
@@ -157,6 +170,10 @@ while [[ $# -gt 0 ]]; do
         --tpc68)
             tpc68=1
             shift
+            ;;
+        --tpc-plan)
+            tpc_plan="${2:?--tpc-plan needs a file path}"
+            shift 2
             ;;
         --allow-single-gpu-tpc)
             allow_single_gpu_tpc=1
@@ -210,10 +227,24 @@ fi
 if (( no_efi == 1 && (tpc == 1 || fb_20g == 1 || allow_single_gpu_tpc == 1 || tpc68 == 1) )); then
     die "--tpc, --tpc68, --fb-20g and --allow-single-gpu-tpc require EFI deployment; remove --no-efi"
 fi
+if (( no_efi == 1 )) && [[ -n "${tpc_plan}" ]]; then
+    die "--tpc-plan requires EFI deployment; remove --no-efi"
+fi
 if (( tpc68 == 1 && repo_efi == 1 )); then
     die "--tpc68 uses the NVUU rc7 two-pass FLR path; remove --repo-efi (the repository EFI has no whole-GPC FLR)"
 fi
-if (( tpc68 == 1 )); then
+if (( repo_efi == 1 )) && [[ -n "${tpc_plan}" ]]; then
+    die "--tpc-plan uses the NVUU rc7 per-card path; remove --repo-efi"
+fi
+if (( tpc68 == 1 )) && [[ -n "${tpc_plan}" ]]; then
+    die "--tpc-plan and --tpc68 are mutually exclusive"
+fi
+if [[ -n "${tpc_plan}" ]]; then
+    [[ -f "${tpc_plan}" && -r "${tpc_plan}" ]] \
+        || die "--tpc-plan file not found or unreadable: ${tpc_plan}"
+    tpc_plan="$(readlink -f "${tpc_plan}" 2>/dev/null || printf '%s' "${tpc_plan}")"
+fi
+if (( tpc68 == 1 )) || [[ -n "${tpc_plan}" ]]; then
     nvuu_version="${nvuu_rc7_version}"
     nvuu_zip_name="nv-uefi-unlocker-${nvuu_version}.zip"
     nvuu_url="https://github.com/physicsdolphin/nv-uefi-unlocker/releases/download/${nvuu_version}/${nvuu_zip_name}"
@@ -272,7 +303,25 @@ if (( dry_run == 1 )); then
             fi
             printf '+ generate TU10x all-gates NVUU layout in %q using %q\n' "${install_dir}/cache/nvuu" "${display_repo}/efi-unlock/blobs/gsp_rm_boot_dbg.bin"
             printf '+ deploy NVUU EFI/assets to ESP root and EFI/50HX/%s\n' "${nvuu_efi_name}"
-            if (( tpc68 == 1 )); then
+            if [[ -n "${tpc_plan}" ]]; then
+                plan_rows="$(python3 "${display_repo}/linux-gen3/tpc_plan.py" emit "${tpc_plan}")" \
+                    || die "invalid --tpc-plan file: ${tpc_plan}"
+                printf '+ per-card NVUU rc7 plan: %s\n' "${tpc_plan}"
+                while IFS=$'\t' read -r plan_bdf plan_gpc plan_tpc; do
+                    [[ -n "${plan_bdf}" ]] || continue
+                    printf '+   [%s] select_bdf=%s tpc_unlock=%s' \
+                        "${plan_bdf}" "${plan_bdf}" "${plan_tpc}"
+                    if [[ "${plan_gpc}" != "-" ]]; then
+                        printf ' gpc_unlock=%s' "${plan_gpc}"
+                    fi
+                    printf '\n'
+                done <<< "${plan_rows}"
+                printf '+ one BDF-pinned NVUU pass per card (tx.ini, t2.ini..) with patched rc7 copies;\n'
+                printf '+   each pass chains to the next; the last chains to codec+RT (or shim with --no-codec)\n'
+                if (( fb_20g == 1 )); then
+                    printf '+ every pass config: fb_gb = 20\n'
+                fi
+            elif (( tpc68 == 1 )); then
                 printf '+ python3 %q --tpc68-config  (read-only; needs a stock/locked boot)\n' "${display_repo}/linux-gen3/cmp50hx-tpc-diag.py"
                 printf '+ tx.ini: gpc_unlock + explicit tpc_unlock list from the diagnostic (whole-GPC two-pass FLR)\n'
                 printf '+ multi-GPU: pass-2 patched NVUU (reads \\t2.ini, tpc_unlock=all-off) chained before the codec stage\n'
@@ -282,10 +331,14 @@ if (( dry_run == 1 )); then
                 printf '+ tx.ini: tpc_unlock = all-off, quadro = false\n'
             fi
             if (( no_codec == 1 )); then
-                printf '+ chain_target = %s (codec+RT disabled by --no-codec)\n' "${shim_chain_target}"
+                printf '+ final chain_target = %s (codec+RT disabled by --no-codec)\n' "${shim_chain_target}"
             else
                 printf '+ build/install codec-fuse/50HXCODEC.EFI -> ESP:EFI/50HX/%s\n' "${codec_efi_name}"
-                printf '+ tx.ini: chain_target = %s\n' "${codec_chain_target}"
+                if [[ -n "${tpc_plan}" ]]; then
+                    printf '+ final chain_target = %s (after the per-card passes)\n' "${codec_chain_target}"
+                else
+                    printf '+ tx.ini: chain_target = %s\n' "${codec_chain_target}"
+                fi
             fi
             printf '+ efibootmgr: create/replace "%s" -> \\EFI\\50HX\\%s, first in BootOrder, BootNext\n' "${nvuu_boot_label}" "${nvuu_efi_name}"
         fi
@@ -708,6 +761,28 @@ check_nvuu_driver_stack() {
 
 install_nvuu() {
     local gen backup marker ext
+    local plan_backup cfg_name efi_name chain_target next_no next_efi idx
+    local plan_bdf plan_gpc plan_tpc tpc_plan_raw
+    local -a plan_bdfs=() plan_gpcs=() plan_tpcs=()
+    if [[ -n "${tpc_plan}" ]]; then
+        command -v python3 >/dev/null 2>&1 \
+            || die "python3 is required for --tpc-plan"
+        python3 "${repo_root}/linux-gen3/tpc_plan.py" validate \
+            --cover-system "${tpc_plan}" >/dev/null \
+            || die "TPC plan validation failed (syntax/coverage): ${tpc_plan}"
+        tpc_plan_raw="$(python3 "${repo_root}/linux-gen3/tpc_plan.py" \
+            emit "${tpc_plan}")" \
+            || die "could not emit TPC plan: ${tpc_plan}"
+        while IFS=$'\t' read -r plan_bdf plan_gpc plan_tpc; do
+            [[ -n "${plan_bdf}" ]] || continue
+            plan_bdfs+=("${plan_bdf}")
+            plan_gpcs+=("${plan_gpc}")
+            plan_tpcs+=("${plan_tpc}")
+        done <<< "${tpc_plan_raw}"
+        (( ${#plan_bdfs[@]} >= 1 && ${#plan_bdfs[@]} <= 9 )) \
+            || die "TPC plan must contain 1..9 card sections"
+        log "TPC plan validated: ${#plan_bdfs[@]} BDF-pinned pass(es) from ${tpc_plan}"
+    fi
     check_nvuu_driver_stack
     prepare_nvuu
     gen="${NVUU_GEN_DIR}"
@@ -746,8 +821,12 @@ install_nvuu() {
     if [[ ! -f "${ESP_MNT}/tx.ini" ]]; then
         cp -f "${gen}/tx.ini" "${ESP_MNT}/tx.ini"
     fi
-    tx_ini_edit "${ESP_MNT}/tx.ini" ensure "i_know_what_i_am_doing=5" "output=quiet"
-    if (( tpc68 == 1 )); then
+    if [[ -n "${tpc_plan}" ]]; then
+        # Per-card configurations (including tx.ini) are written in the plan
+        # block after the codec EFI is built; do not touch tx.ini here.
+        :
+    elif (( tpc68 == 1 )); then
+        tx_ini_edit "${ESP_MNT}/tx.ini" ensure "i_know_what_i_am_doing=5" "output=quiet"
         # Whole-GPC two-pass FLR (NVUU rc7): the explicit TPC list comes from
         # the read-only diagnostic of a stock/locked boot and names every TPC
         # of the whole-disabled GPC(s) plus the healthy [OFF] TPCs elsewhere.
@@ -764,9 +843,10 @@ install_nvuu() {
             "gpc_unlock=$(printf '%s\n' "${tpc68_cfg}" | sed -n 's/^gpc_unlock = //p')" \
             "quadro=false"
     else
+        tx_ini_edit "${ESP_MNT}/tx.ini" ensure "i_know_what_i_am_doing=5" "output=quiet"
         tx_ini_edit "${ESP_MNT}/tx.ini" set "tpc_unlock=all-off" "quadro=false"
     fi
-    if (( fb_20g == 1 )); then
+    if (( fb_20g == 1 )) && [[ -z "${tpc_plan}" ]]; then
         tx_ini_edit "${ESP_MNT}/tx.ini" set "fb_gb=20"
         log "tx.ini: fb_gb = 20 (20 GiB WPR hint)"
     fi
@@ -794,6 +874,77 @@ install_nvuu() {
             || die "codec+RT EFI copy verification failed"
         tx_ini_edit "${ESP_MNT}/tx.ini" set "chain_target=${codec_chain_target}"
         codec_state="ENABLED (NVDEC/NVENC + RT/TTU via ${codec_efi_name} chained after NVUU)"
+    fi
+
+    if [[ -n "${tpc_plan}" ]]; then
+        plan_backup="${install_dir}/backups/tpc-plan-configs-${ts}"
+        mkdir -p "${plan_backup}"
+        for cfg_name in tx.ini t2.ini t3.ini t4.ini t5.ini t6.ini t7.ini \
+                        t8.ini t9.ini; do
+            if [[ -f "${ESP_MNT}/${cfg_name}" ]]; then
+                cp -a "${ESP_MNT}/${cfg_name}" "${plan_backup}/${cfg_name}"
+            fi
+        done
+        log "backed up previous NVUU pass configs to ${plan_backup}/"
+        for (( i=1; i<=${#plan_bdfs[@]}; i++ )); do
+            if (( i == 1 )); then
+                cfg_name="tx.ini"
+                efi_name="${nvuu_efi_name}"
+            else
+                cfg_name="t${i}.ini"
+                efi_name="50HXUNLK-NVUU${i}.EFI"
+                log "building per-card NVUU pass ${i} (config path \\\\${cfg_name})"
+                python3 - "${gen}/EFI/BOOT/BOOTX64.EFI" \
+                    "${ESP_MNT}/EFI/50HX/${efi_name}" "${i}" <<'PYEOF' \
+                    || die "NVUU pass-${i} binary patch failed (unexpected rc7 string layout)"
+import sys
+from pathlib import Path
+
+src_path, out_path, index = sys.argv[1], sys.argv[2], int(sys.argv[3])
+src = Path(src_path).read_bytes()
+narrow = src.count(b"\\tx.ini")
+wide = src.count(b"t\x00x\x00.\x00i\x00n\x00i\x00")
+if narrow != 7 or wide != 1:
+    sys.exit(f"unexpected tx.ini occurrence counts: narrow={narrow} wide={wide}")
+new_ascii = ("\\t%d.ini" % index).encode()
+new_wide = ("t\x00%d\x00.\x00i\x00n\x00i\x00" % index).encode()
+out = src.replace(b"\\tx.ini", new_ascii).replace(
+    b"t\x00x\x00.\x00i\x00n\x00i\x00", new_wide
+)
+if len(out) != len(src):
+    sys.exit("patched binary size changed")
+Path(out_path).write_bytes(out)
+PYEOF
+                chmod 0644 "${ESP_MNT}/EFI/50HX/${efi_name}"
+                log "NVUU pass-${i} EFI sha256: $(sha256sum "${ESP_MNT}/EFI/50HX/${efi_name}" | awk '{print $1}')"
+            fi
+            if (( i < ${#plan_bdfs[@]} )); then
+                next_no=$((i + 1))
+                next_efi="50HXUNLK-NVUU${next_no}.EFI"
+                chain_target="\\EFI\\50HX\\${next_efi}"
+            elif (( no_codec == 1 )); then
+                chain_target="${shim_chain_target}"
+            else
+                chain_target="${codec_chain_target}"
+            fi
+            idx=$((i - 1))
+            : > "${ESP_MNT}/${cfg_name}"
+            tx_ini_edit "${ESP_MNT}/${cfg_name}" ensure \
+                "i_know_what_i_am_doing=5" "output=quiet"
+            tx_ini_edit "${ESP_MNT}/${cfg_name}" set \
+                "select_bdf=${plan_bdfs[${idx}]}" \
+                "tpc_unlock=${plan_tpcs[${idx}]}" \
+                "quadro=false" \
+                "chain_target=${chain_target}"
+            if [[ "${plan_gpcs[${idx}]}" != "-" ]]; then
+                tx_ini_edit "${ESP_MNT}/${cfg_name}" set \
+                    "gpc_unlock=${plan_gpcs[${idx}]}"
+            fi
+            if (( fb_20g == 1 )); then
+                tx_ini_edit "${ESP_MNT}/${cfg_name}" set "fb_gb=20"
+            fi
+            log "NVUU pass ${i}: [${plan_bdfs[${idx}]}] select_bdf -> ${cfg_name}; chain_target=${chain_target}"
+        done
     fi
 
     if (( tpc68 == 1 && gpu_count > 1 )); then
@@ -854,6 +1005,9 @@ PYEOF
         if (( gpu_count > 1 )); then
             efi_state+=" + pass-2 all-off NVUU (${nvuu2_efi_name})"
         fi
+    fi
+    if [[ -n "${tpc_plan}" ]]; then
+        efi_state+=" + per-card plan (${#plan_bdfs[@]} select_bdf-pinned pass(es))"
     fi
 }
 
