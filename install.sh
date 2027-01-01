@@ -20,6 +20,13 @@
 #   --rebar-32g              request a 32 GiB BAR1 instead of 16 GiB
 #   --tpc                    with --repo-efi: build the repository TPC58 EFI;
 #                            in default NVUU mode TPC all-off is already enabled
+#   --tpc68                  NVUU mode only, single GPU: use NVUU v2.3.0-rc7
+#                            and unlock a whole fuse-disabled GPC through its
+#                            two-pass PCIe FLR (gpc_unlock + explicit tpc_unlock
+#                            list generated from the read-only TPC diagnostic;
+#                            see docs/TPC68.md). Experimental; the diag must run
+#                            on a stock/locked boot so it can see the cut map.
+#                            With --tpc68, CMP_NVUU_ZIP must be the rc7 zip.
 #   --repo-efi               use the repository-built EFI instead of NVUU
 #                            (standard EFI; with --tpc the single-GPU TPC58 EFI).
 #                            The codec+RT stage is skipped because this EFI does
@@ -58,10 +65,14 @@ readonly nvidia_run_sha256="45e2d4c134a23c35e50f253a4aa63e7e5e8d17e3d185d4a07c8a
 readonly install_dir="${CMP_INSTALL_DIR:-/opt/cmp50hx-unlock}"
 readonly krel="$(uname -r)"
 
-readonly nvuu_version="v2.3.0-rc6"
-readonly nvuu_zip_name="nv-uefi-unlocker-${nvuu_version}.zip"
-readonly nvuu_url="https://github.com/physicsdolphin/nv-uefi-unlocker/releases/download/${nvuu_version}/${nvuu_zip_name}"
-readonly nvuu_sha256="d5791793de5dd36eee5cfc8e539c4330c2cea7a3aad8136addcc870b05dabb7c"
+nvuu_version="v2.3.0-rc6"
+nvuu_zip_name="nv-uefi-unlocker-${nvuu_version}.zip"
+nvuu_url="https://github.com/physicsdolphin/nv-uefi-unlocker/releases/download/${nvuu_version}/${nvuu_zip_name}"
+nvuu_sha256="d5791793de5dd36eee5cfc8e539c4330c2cea7a3aad8136addcc870b05dabb7c"
+# NVUU v2.3.0-rc7 adds the whole-GPC two-pass PCIe FLR path (gpc_unlock);
+# selected only by --tpc68. Zip SHA-256 from the rc7 SHA256SUMS file.
+readonly nvuu_rc7_version="v2.3.0-rc7"
+readonly nvuu_rc7_sha256="679641cc7588193a4f94a2cd80376ba98eb647175a001bbf61603a84e44ecc5f"
 
 readonly codec_efi_name="50HXUNLK-CODEC.EFI"
 readonly nvuu_efi_name="50HXUNLK-NVUU.EFI"
@@ -113,6 +124,7 @@ efi_only=0
 repo_efi=0
 no_codec=0
 tpc=0
+tpc68=0
 allow_single_gpu_tpc=0
 fb_20g=0
 dry_run=0
@@ -136,6 +148,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --tpc)
             tpc=1
+            shift
+            ;;
+        --tpc68)
+            tpc68=1
             shift
             ;;
         --allow-single-gpu-tpc)
@@ -187,8 +203,17 @@ fi
 if (( no_efi == 1 && repo_efi == 1 )); then
     die "--repo-efi requires EFI deployment; remove --no-efi"
 fi
-if (( no_efi == 1 && (tpc == 1 || fb_20g == 1 || allow_single_gpu_tpc == 1) )); then
-    die "--tpc, --fb-20g and --allow-single-gpu-tpc require EFI deployment; remove --no-efi"
+if (( no_efi == 1 && (tpc == 1 || fb_20g == 1 || allow_single_gpu_tpc == 1 || tpc68 == 1) )); then
+    die "--tpc, --tpc68, --fb-20g and --allow-single-gpu-tpc require EFI deployment; remove --no-efi"
+fi
+if (( tpc68 == 1 && repo_efi == 1 )); then
+    die "--tpc68 uses the NVUU rc7 two-pass FLR path; remove --repo-efi (the repository EFI has no whole-GPC FLR)"
+fi
+if (( tpc68 == 1 )); then
+    nvuu_version="${nvuu_rc7_version}"
+    nvuu_zip_name="nv-uefi-unlocker-${nvuu_version}.zip"
+    nvuu_url="https://github.com/physicsdolphin/nv-uefi-unlocker/releases/download/${nvuu_version}/${nvuu_zip_name}"
+    nvuu_sha256="${nvuu_rc7_sha256}"
 fi
 if (( efi_only == 1 && rebar_selector == 9 )); then
     die "--rebar-32g only applies to a Linux stack install (drop --efi-only)"
@@ -243,7 +268,10 @@ if (( dry_run == 1 )); then
             fi
             printf '+ generate TU10x all-gates NVUU layout in %q using %q\n' "${install_dir}/cache/nvuu" "${display_repo}/efi-unlock/blobs/gsp_rm_boot_dbg.bin"
             printf '+ deploy NVUU EFI/assets to ESP root and EFI/50HX/%s\n' "${nvuu_efi_name}"
-            if (( fb_20g == 1 )); then
+            if (( tpc68 == 1 )); then
+                printf '+ python3 %q --tpc68-config  (read-only; needs a stock/locked boot)\n' "${display_repo}/linux-gen3/cmp50hx-tpc-diag.py"
+                printf '+ tx.ini: gpc_unlock + explicit tpc_unlock list from the diagnostic (whole-GPC two-pass FLR)\n'
+            elif (( fb_20g == 1 )); then
                 printf '+ tx.ini: tpc_unlock = all-off, quadro = false, fb_gb = 20\n'
             else
                 printf '+ tx.ini: tpc_unlock = all-off, quadro = false\n'
@@ -604,7 +632,7 @@ prepare_nvuu() {
         && -f "${pkg}/EFI/BOOT/BOOTX64.EFI" ]] \
         || die "NVUU archive layout is incomplete"
     chmod +x "${pkg}/make-usbroot.sh" "${pkg}/assets-x86_64-linux"
-    # Work around an NVUU RC6 generator bug: local_gpu_rows() feeds the
+    # Work around an NVUU generator bug (present in rc6 and rc7): local_gpu_rows() feeds the
     # first four characters of nvidia-smi stdout into family_of_dev(); with
     # no usable GPU, nvidia-smi prints "No devices were found" (stdout), so
     # the device id becomes "node" and generation dies with
@@ -714,7 +742,24 @@ install_nvuu() {
         cp -f "${gen}/tx.ini" "${ESP_MNT}/tx.ini"
     fi
     tx_ini_edit "${ESP_MNT}/tx.ini" ensure "i_know_what_i_am_doing=5" "output=quiet"
-    tx_ini_edit "${ESP_MNT}/tx.ini" set "tpc_unlock=all-off" "quadro=false"
+    if (( tpc68 == 1 )); then
+        # Whole-GPC two-pass FLR (NVUU rc7): the explicit TPC list comes from
+        # the read-only diagnostic of a stock/locked boot and names every TPC
+        # of the whole-disabled GPC(s) plus the healthy [OFF] TPCs elsewhere.
+        # Single-GPU only: one tx.ini list cannot describe per-card cut maps.
+        (( gpu_count == 1 )) \
+            || die "--tpc68 explicit TPC list is single-GPU only (found ${gpu_count}); run it on a one-card host"
+        local tpc68_cfg
+        tpc68_cfg="$(python3 "${repo_root}/linux-gen3/cmp50hx-tpc-diag.py" --tpc68-config)" \
+            || die "TPC68 config generation failed (see diagnostic message above); generate it from a stock/locked boot (no NVUU unlock applied yet)"
+        log "tx.ini TPC68 lines from diagnostic: ${tpc68_cfg//$'\n'/; }"
+        tx_ini_edit "${ESP_MNT}/tx.ini" set \
+            "tpc_unlock=$(printf '%s\n' "${tpc68_cfg}" | sed -n 's/^tpc_unlock = //p')" \
+            "gpc_unlock=$(printf '%s\n' "${tpc68_cfg}" | sed -n 's/^gpc_unlock = //p')" \
+            "quadro=false"
+    else
+        tx_ini_edit "${ESP_MNT}/tx.ini" set "tpc_unlock=all-off" "quadro=false"
+    fi
     if (( fb_20g == 1 )); then
         tx_ini_edit "${ESP_MNT}/tx.ini" set "fb_gb=20"
         log "tx.ini: fb_gb = 20 (20 GiB WPR hint)"
@@ -753,6 +798,9 @@ install_nvuu() {
     fi
     log "tx.ini chain_target: $(grep -aE '^chain_target' "${ESP_MNT}/tx.ini" | tr -d '\r')"
     efi_state="NVUU ${nvuu_version} TU10x all-gates (${nvuu_efi_name})"
+    if (( tpc68 == 1 )); then
+        efi_state+=" + whole-GPC two-pass FLR (--tpc68)"
+    fi
 }
 
 install_repo_efi() {

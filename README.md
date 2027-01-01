@@ -1,4 +1,4 @@
-Русская версия: [README.RU.md](README.RU.md) · [20 GB guide](docs/20GB.md) · [20 GB guide (RU)](docs/20GB_RU.md) · [Linux Gen3 guide](docs/LINUX-GEN3.md) · [Linux Gen3 guide (RU)](docs/LINUX-GEN3.RU.md) · [+2 SM / 58 SM guide](docs/TPC58.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [NVDEC/NVENC guide](docs/NVDEC_NVENC_UNLOCK.md) · [RT guide](docs/RT_UNLOCK.md)
+Русская версия: [README.RU.md](README.RU.md) · [20 GB guide](docs/20GB.md) · [20 GB guide (RU)](docs/20GB_RU.md) · [Linux Gen3 guide](docs/LINUX-GEN3.md) · [Linux Gen3 guide (RU)](docs/LINUX-GEN3.RU.md) · [+2 SM / 58 SM guide](docs/TPC58.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [Whole-GPC 72 SM guide](docs/TPC68.md) · [NVDEC/NVENC activation (EN)](docs/NVDEC_NVENC_UNLOCK.md) · [RT guide](docs/RT_UNLOCK.md)
 
 # CMP 50HX 610.43.03 unlock guide
 
@@ -134,6 +134,19 @@ and need validation. The repository EFI applies TPC to the first detected CMP
 50HX per boot; on a multi-GPU host use the default NVUU path (see
 [Multi-GPU hosts](docs/TPC58.md#multi-gpu-hosts)), and verify CUDA
 `multiProcessorCount` on each device.
+
+## Optional whole-GPC unlock: 60 → 72 SM via two-pass PCIe FLR (`--tpc68`)
+
+**Done and hardware-verified 2027-01-01 on a 20 GiB CMP 50HX.** Where a whole
+GPC is fuse-disabled at every layer (this card's GPC0, all-DEF TPC row), the
+in-place floorsweep path above stops at 60 SM. NVUU v2.3.0-rc7's two-pass
+PCIe FLR (`gpc_unlock` + explicit `tpc_unlock` list generated from the
+read-only diagnostic, `--tpc68`, single-GPU) re-latches the topology to
+6 GPCs: **72 SM / 36 TPC**, verified across three cold boots (CUDA count,
+bit-exact compute screen, Vulkan RT hit-map, codec+RT logs, no Xid).
+Full procedure, per-card warnings and the llama.cpp A/B are in the
+[whole-GPC guide](docs/TPC68.md). Experimental and per-card: generate the
+TPC list from the target card's own diagnostic, never copy another card's.
 
 ## NVDEC/NVENC and RT/TTU activation (production-verified)
 

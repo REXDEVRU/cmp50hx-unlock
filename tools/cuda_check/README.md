@@ -42,3 +42,15 @@ Exit code is `0` only when every check is `OK`; any `FAIL`, launch error or
 CUDA error exits non-zero. Pair it with the Vulkan RT hit-map
 (`tools/rt-bench --mode hitmap`) when screening TPCs for RT defects that
 compute kernels miss.
+
+## No-nvcc variant: `ptx_check.py`
+
+`ptx_check.py` runs the same style of screen without a CUDA toolkit: it
+loads small inline PTX kernels (FP32/FP64 FMA chains, INT32 mix,
+atomicAdd) through the driver API (`libcuda`) and compares every result
+bit-exactly against a host recomputation (libm `fmaf`/`fma`). 1M elements
+per kernel spread over 4096 blocks, so every SM is exercised. This is the
+screen used to validate the 72 SM two-pass FLR unlock on dkpc
+(2027-01-01, `RESULT PASS total_bad=0 SM=72`); use it where `nvcc` is not
+installed. The card must be in its unlocked state from the normal boot
+chain and the NVIDIA driver must be loaded.

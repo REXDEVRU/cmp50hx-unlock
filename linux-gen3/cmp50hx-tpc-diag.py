@@ -9,6 +9,13 @@ GPU registers and does not require the NVIDIA driver to be unloaded.
 The healthy-[OFF] rule mirrors u40x_tpc58_apply() from the EFI payload:
 OPT=1, DEFECTIVE=0, DISABLE_CP=0, CTRL=0, STATUS==OPT, and no poisoned value.
 Each TPC contains two SMs.
+
+With --verbose it also prints the whole-GPC layer registers (GPC OPT/DEF/CP/
+CTRL/STATUS, the three PES words, CTRL and STATUS) and the DevInit-latched
+topology registers (GR_TOPO, RING_ENUM_GPC, PTOP_FS_STATUS). Those are the
+inputs for deciding whether a whole-GPC two-pass FLR unlock (HS57-style)
+applies to a card: a GPC missing from GR_TOPO cannot be re-enabled by shadow
+writes alone, because the topology is latched once at reset/DevInit.
 """
 
 import glob
@@ -27,11 +34,61 @@ FLOORSWEEP_PLM = 0x210DC
 EN_SW_OVERRIDE = 0x21040
 FUSE_WDATA = 0x2100C
 GPC_DISABLE = 0x21C1C
-MAP_LEN = 0x90000
+MAP_LEN = 0x410000
+
+# Whole-GPC layer (HS57 FLR probe set): per-GPC bits in the GPC words,
+# per-PES words with one bitfield per GPC each.
+GPC_OPT = 0x21350
+GPC_DEF = 0x215C4
+GPC_CP = 0x2122C
+GPC_CTRL = 0x2181C
+PES_WORDS = [0x21690, 0x21694, 0x21698]
+PES_CTRL = 0x219CC
+PES_STATUS = 0x21DCC
+
+# DevInit-latched topology (read-only expectations after an FLR relatch).
+GR_TOPO = 0x409604
+RING_ENUM_GPC = 0x120078
+PTOP_FS_STATUS = 0x22470
 
 
 def pop6(value):
     return bin(value & 0x3F).count("1")
+
+
+def tpc68_config_lines(card):
+    """tx.ini lines for a whole-GPC two-pass FLR unlock (NVUU rc7).
+
+    Pure function over the read_card() dict so it can be unit-tested with a
+    synthetic stock map. The explicit TPC list names every TPC of each
+    whole-GPC-disabled GPC (the FLR target) plus every healthy [OFF] TPC in
+    the remaining GPCs, mirroring what the verified dkpc card needed:
+    GPC0 (whole disabled, all-DEF ROW) + GPC1.TPC0 + GPC2.TPC0.
+
+    Returns (lines, None) or (None, reason). The card must be in stock
+    (locked) state: after an NVUU all-off boot the disabled GPC may already
+    be gone from STATUS_OPT_GPC and this correctly refuses.
+    """
+    gpc_dis = card["gates"][3] & 0x3F
+    disabled = [g for g in range(6) if gpc_dis & (1 << g)]
+    if not disabled:
+        return None, (
+            "no whole-GPC disabled in STATUS_OPT_GPC; --tpc68 does not "
+            "apply (run from a stock/locked boot, before any NVUU unlock)"
+        )
+    tpcs = []
+    for g in disabled:
+        tpcs.extend(f"GPC{g}.TPC{t}" for t in range(6))
+    for bit in card["healthy_bits"]:
+        # healthy_bits are "GPC<g>.TPC<t>"; skip any already covered above.
+        g = int(bit[3])
+        if g not in disabled:
+            tpcs.append(bit)
+    lines = [
+        "gpc_unlock = " + ",".join(f"GPC{g}" for g in disabled),
+        "tpc_unlock = " + ",".join(tpcs),
+    ]
+    return lines, None
 
 
 def poisoned(value):
@@ -57,7 +114,8 @@ def read_card(bdf):
     path = f"/sys/bus/pci/devices/{bdf}/resource0"
     fd = os.open(path, os.O_RDONLY)
     try:
-        with mmap.mmap(fd, MAP_LEN, access=mmap.ACCESS_READ) as mm:
+        map_len = min(os.fstat(fd).st_size, MAP_LEN)
+        with mmap.mmap(fd, map_len, access=mmap.ACCESS_READ) as mm:
             def rd(off):
                 return struct.unpack_from("<I", mm, off)[0]
 
@@ -96,12 +154,50 @@ def read_card(bdf):
                 "active_tpc": active_tpc,
                 "healthy_tpc": healthy,
                 "healthy_bits": healthy_bits,
+                "gpc_layer": (
+                    rd(GPC_OPT),
+                    rd(GPC_DEF),
+                    rd(GPC_CP),
+                    rd(GPC_CTRL),
+                ),
+                "pes": (
+                    [rd(off) for off in PES_WORDS],
+                    rd(PES_CTRL),
+                    rd(PES_STATUS),
+                ),
+                "topo": (
+                    rd(GR_TOPO) if map_len > GR_TOPO else None,
+                    rd(RING_ENUM_GPC) if map_len > RING_ENUM_GPC else None,
+                    rd(PTOP_FS_STATUS),
+                ),
             }
     finally:
         os.close(fd)
 
 
 def main():
+    if "--tpc68-config" in sys.argv[1:]:
+        cards = find_cards()
+        if len(cards) != 1:
+            print(
+                "tpc68-config: explicit per-card TPC list needs exactly one "
+                f"CMP 50HX, found {len(cards)}",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            card = read_card(cards[0])
+        except OSError as exc:
+            print(f"tpc68-config: cannot read resource0: {exc}", file=sys.stderr)
+            return 2
+        lines, reason = tpc68_config_lines(card)
+        if lines is None:
+            print(f"tpc68-config: {reason}", file=sys.stderr)
+            return 2
+        for line in lines:
+            print(line)
+        return 0
+
     cards = find_cards()
     if not cards:
         print("No CMP 50HX (10de:1e09) cards found.", file=sys.stderr)
@@ -127,6 +223,18 @@ def main():
         print(
             f"  gates: FLOORSWEEP_PLM={fs:#010x} EN_SW_OVERRIDE={en:#010x} "
             f"FUSE_WDATA={wdata:#010x} GPC_DISABLE={gpc_dis:#010x}"
+        )
+        gpc_opt, gpc_def, gpc_cp, gpc_ctrl = card["gpc_layer"]
+        pes_words, pes_ctrl, pes_status = card["pes"]
+        gr_topo, ring_gpc, ptop_fs = card["topo"]
+        print(
+            f"  whole-GPC: OPT={gpc_opt:#x} DEF={gpc_def:#x} CP={gpc_cp:#x} "
+            f"CTRL={gpc_ctrl:#x} STATUS={gpc_dis:#x} "
+            f"PES={pes_words} PES_CTRL={pes_ctrl:#x} PES_STATUS={pes_status:#x}"
+        )
+        print(
+            f"  topo: GR_TOPO={gr_topo!r} RING_ENUM_GPC={ring_gpc!r} "
+            f"PTOP_FS_STATUS={ptop_fs!r}"
         )
         if verbose:
             for g, opt, status, ctrl, defect, cp, count in card["rows"]:

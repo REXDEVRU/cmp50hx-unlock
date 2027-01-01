@@ -1,6 +1,6 @@
 # Руководство по разблокировке CMP 50HX 610.43.03
 
-[Инструкция для 20 ГБ](docs/20GB_RU.md) · [English 20 GB guide](docs/20GB.md) · [Linux Gen3 (RU)](docs/LINUX-GEN3.RU.md) · [Linux Gen3 (EN)](docs/LINUX-GEN3.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [+2 SM / 58 SM (EN)](docs/TPC58.md) · [Активация NVDEC/NVENC (EN)](docs/NVDEC_NVENC_UNLOCK.md) · [Активация RT (EN)](docs/RT_UNLOCK.md)
+[Инструкция для 20 ГБ](docs/20GB_RU.md) · [English 20 GB guide](docs/20GB.md) · [Linux Gen3 (RU)](docs/LINUX-GEN3.RU.md) · [Linux Gen3 (EN)](docs/LINUX-GEN3.md) · [+2 SM / 58 SM (RU)](docs/TPC58_RU.md) · [+2 SM / 58 SM (EN)](docs/TPC58.md) · [Целый GPC 72 SM](docs/TPC68_RU.md) · [Активация NVDEC/NVENC (EN)](docs/NVDEC_NVENC_UNLOCK.md) · [Активация RT (EN)](docs/RT_UNLOCK.md)
 
 Этот репозиторий собирает и устанавливает патченные открытые модули ядра
 NVIDIA `610.43.03` для CMP 50HX (TU102). В руководстве описаны патчи
@@ -119,6 +119,10 @@ python3 linux-gen3/cmp50hx-tpc-diag.py --verbose
 используй путь NVUU по умолчанию (см.
 [Хосты с несколькими GPU](docs/TPC58_RU.md#хосты-с-несколькими-gpu)), и
 проверяй CUDA `multiProcessorCount` на каждом устройстве.
+
+## Опционально: целый GPC, 60 → 72 SM через двухпроходный PCIe FLR (`--tpc68`)
+
+**Выполнено и проверено на железе 01.01.2027 на CMP 50HX 20 ГБ.** Если целый GPC выключен на заводе на всех слоях (GPC0 этой карты, строка TPC полностью DEF), in-place floorsweep выше останавливается на 60 SM. Двухпроходный PCIe FLR в NVUU v2.3.0-rc7 (`gpc_unlock` + явный список `tpc_unlock`, сгенерированный из read-only диагностики, `--tpc68`, одна GPU) пере-латчивает топологию на 6 GPC: **72 SM / 36 TPC**, проверено на трёх холодных загрузках (счётчик CUDA, побитовый вычислительный экран, hit-map RT, логи codec+RT, без Xid). Полная процедура, покарточные предупреждения и A/B на llama.cpp — в [руководстве по целому GPC](docs/TPC68_RU.md). Экспериментально и индивидуально для карты: список TPC генерировать из диагностики целевой карты, чужой не копировать.
 
 ## Активация NVDEC/NVENC и RT/TTU (проверено в продакшене)
 
