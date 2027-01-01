@@ -137,10 +137,27 @@ Pass 2 on the already-unlocked FLR card resolves to no changes; on the
 other cards it applies their healthy `[OFF]` TPCs and leaves the gates
 open for the codec stage. Verified on dkpc with a second 20 GiB CMP 50HX
 (stock map: no whole-disabled GPC, healthy `[OFF]` = `GPC0.TPC0`,
-`GPC0.TPC2`, `GPC1.TPC0`, `GPC4.TPC0`): **72 + 64 SM** across two cold
-boots, PTX compute screen PASS on both devices, RT hit-map PASS on both,
-NVENC PASS on both (`ffmpeg h264_nvenc` rc=0), codec+RT logs PASS ×2,
-no Xid. Total 136 SM (68 TPC) vs 112 SM stock-locked.
+`GPC0.TPC2`, `GPC1.TPC0`, `GPC4.TPC0`): **72 + 64 SM** with the installer
+default, across two cold boots, PTX compute screen PASS on both devices,
+RT hit-map PASS on both, NVENC PASS on both (`ffmpeg h264_nvenc` rc=0),
+codec+RT logs PASS ×2, no Xid. Total 136 SM (68 TPC) vs 112 SM stock-locked.
+
+That card also has four DEF-classified TPCs (`GPC2.TPC0`, `GPC2.TPC4`,
+`GPC3.TPC5`, `GPC5.TPC0`). Enabling all of them (`all-off-def` in
+`t2.ini`) reaches 72 SM by topology but two units are defective:
+`GPC3.TPC5` hard-faults (Xid 31 MMU Fault in GPC3 across compute, RT and
+NVENC processes) and `GPC2.TPC0` silently returns wrong results
+(deterministic ~216-240 bad threads per 1M in the PTX screen, no Xid).
+Screened one by one via explicit pass-2 lists, `GPC5.TPC0` and
+`GPC2.TPC4` are clean. The dkpc production `t2.ini` therefore names,
+besides the healthy four, exactly those two:
+`tpc_unlock = GPC0.TPC0,GPC0.TPC2,GPC1.TPC0,GPC4.TPC0,GPC5.TPC0,GPC2.TPC4`
+→ **72 + 68 SM** (140 total), verified with the full screen set
+(PTX PASS both, hit-map/stress PASS, NVENC rc=0 both, coherent greedy
+llama.cpp generation on card 2 at 29.9 t/s, no Xid, persistence boot).
+The installer's pass-2 default remains healthy `all-off`; turning on
+DEF TPCs is a manual, screened `t2.ini` edit per card — never fleet-wide
+on trust.
 
 ## Rollback
 
@@ -157,7 +174,9 @@ the NVUU boot entry — the next boot is the stock locked card.
 - Multi-GPU `--tpc68` uses the two-pass deployment below: pass 1 FLRs
   only the first (BDF order) card with a whole-disabled GPC; pass 2 applies
   healthy all-off to every card. A second whole-disabled GPC on another
-  card, and DEF-classified TPCs in active GPCs of other cards, stay off.
+  card stays off in pass 1, and DEF-classified TPCs in active GPCs of
+  other cards stay off unless explicitly named in `t2.ini` after
+  screening that card (two of dkpc card 2's four DEF TPCs are defective).
 - Windows/HS57-style deployment is not covered here; this path was
   verified on Linux (Ubuntu 24.04, driver 610.43.03) with the patched
   module + patch 11.

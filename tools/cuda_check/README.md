@@ -53,4 +53,8 @@ per kernel spread over 4096 blocks, so every SM is exercised. This is the
 screen used to validate the 72 SM two-pass FLR unlock on dkpc
 (2027-01-01, `RESULT PASS total_bad=0 SM=72`); use it where `nvcc` is not
 installed. The card must be in its unlocked state from the normal boot
-chain and the NVIDIA driver must be loaded.
+chain and the NVIDIA driver must be loaded. `ptx_smid.py` is the
+bisect variant: it additionally stores `%smid` per thread and reports
+which SM ids produced wrong results (stores that never land read back
+as SMID 0 — the signature used to isolate dkpc card 2's defective
+`GPC2.TPC0` in 2027-01).

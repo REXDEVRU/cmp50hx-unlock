@@ -72,6 +72,37 @@ Limit: pass 1 FLRs only the first BDF-order card with a whole-disabled
 GPC; a second such card would need its own pass. Details in
 [docs/TPC68.md](docs/TPC68.md).
 
+## Second card DEF-TPC bisect: GPC3.TPC5 and GPC2.TPC0 defective, final 68 SM (2027-01-01)
+
+Follow-up on dkpc card 2 (`02:00.0`): with pass-2 `tpc_unlock =
+all-off-def` it reached 72 SM by topology, but execution faults
+appeared: Xid 31 MMU Fault `ENGINE GRAPHICS GPC3` (python3 PTX screen,
+vk_rt_bench CTX SWITCH TIMEOUT Xid 109, ffmpeg NVENC session hung in
+poll), all attributed to GPC3. Bisecting the four DEF-classified TPCs
+(`GPC2.TPC0`, `GPC2.TPC4`, `GPC3.TPC5`, `GPC5.TPC0`) via explicit
+pass-2 lists, one cold boot each:
+
+- minus `GPC3.TPC5` only: INT32 screen still deterministically wrong
+  (216-240 bad threads of 1M, exactly 4 per affected block in ~54-60
+  blocks, no Xid; `%smid` stores from the failing blocks read back 0).
+- minus `GPC2.TPC4` as well: still wrong.
+- minus `GPC2.TPC0` as well (DEF remainder = `GPC5.TPC0` only): clean.
+- plus `GPC2.TPC4` back: clean. Final pass-2 list for this card:
+  healthy `GPC0.TPC0/TPC2`, `GPC1.TPC0`, `GPC4.TPC0` + screened DEF
+  `GPC5.TPC0`, `GPC2.TPC4` → **68 SM**; defective and excluded:
+  `GPC3.TPC5` (hard MMU faults) and `GPC2.TPC0` (silent wrong results).
+
+Final screens at 72 (card 1) + 68 (card 2) SM, persistence boot in the
+production BootOrder: PTX compute screen PASS on both devices, RT
+hit-map + stress PASS on card 2, `h264_nvenc` rc=0 on both GPUs,
+llama-cli greedy generation coherent on card 2 (29.9 t/s decode),
+codec+RT logs PASS ×2, Xid 0. The installer pass-2 default stays
+healthy `all-off`; enabling DEF TPCs on other cards is a manual,
+screened `t2.ini` edit (see docs/TPC68.md). A %smid-recording PTX
+variant (`tools/cuda_check/ptx_smid.py` pattern) localises silent
+wrong-result SMs when their stores land at all; here the failing
+blocks' stores read back as zero, which is itself the signature.
+
 ## TU102 debug Booter plaintext and native BAR0 read helper (2026-10-09)
 
 The generated 610.43.03 TU102 archive has a real `IMAGE_DBG`, despite the local
