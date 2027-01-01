@@ -148,6 +148,29 @@ Gen3 x16 where it was verified before, and P2P reports OK between CMP cards.
 Upstream verified `--tpc68` on kernel 7.0.0-44; a host on another kernel (for
 example 6.8) must be validated on hardware before trusting the result.
 
+## Reference 3-GPU result (kernel 6.8.0-136, driver 610.43.03)
+
+`docs/tpc-plans/llm-tpc72.conf` is the production plan for a three-card
+20 GiB host. BDFs are current for that host only; re-validate on any other
+boot/machine. Final state: **72 + 68 + 70 = 210 SM** (105 TPC) versus
+62 + 66 + 60 = 188 SM before this plan:
+
+- `0000:82:00.0` (72 SM, 36 TPC): whole-GPC2 FLR; healthy `GPC0.TPC0`,
+  `GPC1.TPC0` plus all six screened `GPC2.TPC0..TPC5`.
+- `0000:81:00.0` (68 SM, 34 TPC): healthy baseline plus screened
+  `GPC3.TPC0`. Excluded: `GPC0.TPC3` (Xid 38 + Xid 109 at boot, `ptx_check`
+  timeout) and `GPC4.TPC3` (`ptx_check` timeout, hit-map did not pass).
+- `0000:02:00.0` (70 SM, 35 TPC): healthy baseline plus screened
+  `GPC0.TPC1`, `GPC2.TPC5`, `GPC4.TPC0`, `GPC4.TPC5`. Excluded: `GPC2.TPC2`
+  (silent FP32 FMA errors, 256 bad of 1,048,576, no Xid).
+
+72 SM on every card was not possible on this silicon: two of 81's and one of
+02's DEF/CP candidates failed screening. All enabled TPCs pass the bit-exact
+PTX screen and Vulkan RT hit-map, codec+RT `verify.sh --functional` reports
+`VERIFY PASS`, links stay Gen3 x16, P2P is OK and no NVRM Xid/AER appears.
+Removing the whole-GPC part would drop the 82 card back to 60 SM, so its six
+DEF-classified TPCs must remain screened on every firmware/driver change.
+
 ## Rollback
 
 Keep a snapshot of `/boot/efi` (at least `EFI/50HX`, `tx.ini`, `t2.ini`..
