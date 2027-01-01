@@ -152,7 +152,7 @@ example 6.8) must be validated on hardware before trusting the result.
 
 `docs/tpc-plans/llm-tpc72.conf` is the production plan for a three-card
 20 GiB host. BDFs are current for that host only; re-validate on any other
-boot/machine. Final state: **72 + 68 + 70 = 210 SM** (105 TPC) versus
+boot/machine. Final state: **72 + 68 + 68 = 208 SM** (104 TPC) versus
 62 + 66 + 60 = 188 SM before this plan:
 
 - `0000:82:00.0` (72 SM, 36 TPC): whole-GPC2 FLR; healthy `GPC0.TPC0`,
@@ -160,14 +160,21 @@ boot/machine. Final state: **72 + 68 + 70 = 210 SM** (105 TPC) versus
 - `0000:81:00.0` (68 SM, 34 TPC): healthy baseline plus screened
   `GPC3.TPC0`. Excluded: `GPC0.TPC3` (Xid 38 + Xid 109 at boot, `ptx_check`
   timeout) and `GPC4.TPC3` (`ptx_check` timeout, hit-map did not pass).
-- `0000:02:00.0` (70 SM, 35 TPC): healthy baseline plus screened
-  `GPC0.TPC1`, `GPC2.TPC5`, `GPC4.TPC0`, `GPC4.TPC5`. Excluded: `GPC2.TPC2`
-  (silent FP32 FMA errors, 256 bad of 1,048,576, no Xid).
+- `0000:02:00.0` (68 SM, 34 TPC): healthy baseline plus screened
+  `GPC2.TPC5`, `GPC4.TPC0`, `GPC4.TPC5`. Excluded: `GPC2.TPC2` (silent FP32
+  FMA errors, 256 bad of 1,048,576, no Xid) and `GPC0.TPC1` (passed the PTX
+  screen and RT hit-map, but a real `llama-server` model load produced Xid 31
+  MMU fault in GPC0; see below).
 
-72 SM on every card was not possible on this silicon: two of 81's and one of
+72 SM on every card was not possible on this silicon: two of 81's and two of
 02's DEF/CP candidates failed screening. All enabled TPCs pass the bit-exact
 PTX screen and Vulkan RT hit-map, codec+RT `verify.sh --functional` reports
 `VERIFY PASS`, links stay Gen3 x16, P2P is OK and no NVRM Xid/AER appears.
+**The `GPC0.TPC1` case shows that the synthetic screens are necessary but not
+sufficient:** after the PTX/RT screens passed, loading the production
+`llama-server` model (`muse-glimmer-1.5-30b-q8_0`, all three GPUs) triggered
+Xid 31 on the GPC containing that TPC. Always finish screening by loading the
+real workload (and a short generation) with the candidate enabled.
 Removing the whole-GPC part would drop the 82 card back to 60 SM, so its six
 DEF-classified TPCs must remain screened on every firmware/driver change.
 
