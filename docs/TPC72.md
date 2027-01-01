@@ -120,9 +120,13 @@ sudo bash codec-fuse/verify.sh --functional
 ```
 
 Also check `journalctl -k -b` for new `NVRM: Xid` or uncorrected AER errors,
-the loader log for one `tx-select-bdf matched ... only this card runs` and one
-TPC-EDIT result per pass, and the live TPC/SM map with
-`sudo python3 linux-gen3/cmp50hx-tpc-diag.py --verbose`.
+the live TPC/SM map with
+`sudo python3 linux-gen3/cmp50hx-tpc-diag.py --verbose`, and the plan
+configs on the ESP. Each chained NVUU pass rewrites `loader.log`, so after
+the boot it normally shows only the last pass (`select_bdf matched ...` and
+its TPC-EDIT result); earlier passes are confirmed by the final live TPC/SM
+counts of every card and by the `tx.ini`/`t2.ini`..`t9.ini` configs (each
+having its own `select_bdf`).
 
 If a combination fails, bisect by explicit lists: test each candidate alone
 on top of the healthy baseline, exclude failing candidates, and confirm the
@@ -142,9 +146,12 @@ sudo nvidia-smi --query-gpu=pci.bus_id,pci.link.gen.current,pci.link.width.curre
 nvidia-smi topo -p2p r; nvidia-smi topo -p2p w
 ```
 
-Expected: each planned card shows its expected active TPC/SM count, every
-pass matches its BDF, codec+RT verification passes on every card, PCIe remains
-Gen3 x16 where it was verified before, and P2P reports OK between CMP cards.
+Expected: each planned card shows its expected active TPC/SM count,
+codec+RT verification passes on every card, PCIe remains Gen3 x16 where it was
+verified before, and P2P reports OK between CMP cards. `loader.log` normally
+shows only the last pass (each chained EFI rewrites it); the per-card
+`select_bdf` configs on the ESP and the final TPC/SM counts cover the earlier
+passes.
 Upstream verified `--tpc68` on kernel 7.0.0-44; a host on another kernel (for
 example 6.8) must be validated on hardware before trusting the result.
 
