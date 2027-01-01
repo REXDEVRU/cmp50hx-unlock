@@ -6,6 +6,14 @@ This repo builds and installs patched NVIDIA `610.43.03` open kernel modules
 for the CMP 50HX (TU102). This guide records each patch and its validation
 status.
 
+**SM count increased (hardware-verified):** stock-locked cards expose
+56 SM; the opt-in TPC floorsweep/NVUU path lifts them to 58–60 SM, and
+the whole-GPC `--tpc68` two-pass FLR unlock reaches the full die —
+**72 SM** on the reference card (see [whole-GPC guide](docs/TPC68.md)).
+On the two-card reference host the end state is **72 + 68 = 140 SM**
+(second card: healthy cuts + two screened DEF TPCs; two defective DEF
+TPCs left off).
+
 ## One-click install
 
 The current source tree is installed by the single [`install.sh`](install.sh)
